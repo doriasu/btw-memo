@@ -12,5 +12,6 @@ Useful scripts:
 ```bash
 pnpm typecheck
 pnpm check
+pnpm test:e2e
 pnpm build
 ```
