@@ -15,6 +15,11 @@ agent: antigravity
 kits:
   - docker.io/sbx/antigravity:latest
   - ./kits/agy-fast
+  - ./kits/mise
+
+# サンドボックス内でプロジェクトの mise.toml を自動信頼する
+env:
+  MISE_TRUSTED_CONFIG_PATHS: ${{ env.projectDir }}
 
 # このリポジトリをサンドボックス内の独立クローンとして展開（ホスト側は read-only）
 # エージェントのコミット取り込み: git fetch sandbox-btw-memo
