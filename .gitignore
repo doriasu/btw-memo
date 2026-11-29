@@ -16,6 +16,7 @@ dist/
 
 # Backend (Go)
 backend/bin/
+backend/tmp/
 *.test
 *.out
 

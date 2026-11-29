@@ -13,7 +13,7 @@ func TestHealth(t *testing.T) {
 	mux := handler.NewMux()
 
 	t.Run("GET /api/health returns ok", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/health", nil)
 		rec := httptest.NewRecorder()
 
 		mux.ServeHTTP(rec, req)
@@ -38,7 +38,7 @@ func TestHealth(t *testing.T) {
 	})
 
 	t.Run("POST /api/health returns 405", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/api/health", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/health", nil)
 		rec := httptest.NewRecorder()
 
 		mux.ServeHTTP(rec, req)
@@ -49,7 +49,7 @@ func TestHealth(t *testing.T) {
 	})
 
 	t.Run("unknown path returns 404", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/unknown", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/unknown", nil)
 		rec := httptest.NewRecorder()
 
 		mux.ServeHTTP(rec, req)

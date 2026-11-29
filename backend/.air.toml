@@ -1,0 +1,13 @@
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/server ./cmd/server"
+  entrypoint = ["./tmp/server"]
+  exclude_dir = ["tmp", "bin"]
+  exclude_regex = ["_test\\.go$"]
+  include_ext = ["go"]
+  kill_delay = "2s"
+  send_interrupt = true
+
+[misc]
+  clean_on_exit = true
