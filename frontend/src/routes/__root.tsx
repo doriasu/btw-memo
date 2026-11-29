@@ -1,42 +1,42 @@
-import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { createRootRoute, HeadContent, Scripts } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 
-import appCss from "../styles.css?url";
+import appCss from '../styles.css?url';
 
 export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      {
-        charSet: "utf-8",
-      },
-      {
-        name: "viewport",
-        content: "width=device-width, initial-scale=1",
-      },
-      {
-        title: "btw-memo",
-      },
-    ],
-    links: [
-      {
-        rel: "stylesheet",
-        href: appCss,
-      },
-    ],
-  }),
-  shellComponent: RootDocument,
+	head: () => ({
+		meta: [
+			{
+				charSet: 'utf-8',
+			},
+			{
+				name: 'viewport',
+				content: 'width=device-width, initial-scale=1',
+			},
+			{
+				title: 'btw-memo',
+			},
+		],
+		links: [
+			{
+				rel: 'stylesheet',
+				href: appCss,
+			},
+		],
+	}),
+	shellComponent: RootDocument,
 });
 
 function RootDocument({ children }: { children: ReactNode }) {
-  return (
-    <html lang="ja">
-      <head>
-        <HeadContent />
-      </head>
-      <body className="min-h-screen bg-white text-neutral-900 antialiased">
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  );
+	return (
+		<html lang="ja">
+			<head>
+				<HeadContent />
+			</head>
+			<body className="min-h-screen bg-white text-neutral-900 antialiased">
+				{children}
+				<Scripts />
+			</body>
+		</html>
+	);
 }
