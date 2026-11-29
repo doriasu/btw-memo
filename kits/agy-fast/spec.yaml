@@ -16,6 +16,14 @@ capabilities:
             - sh
             - -c
             - >-
+              ldconfig -p | grep -q 'libatomic\.so\.1' ||
+              (apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*)
+          user: "0"
+          description: Install libatomic1 required by Node.js runtime
+        - command:
+            - sh
+            - -c
+            - >-
               AGENT_HOME="$(getent passwd "$(id -u)" | cut -d: -f6 || true)";
               export HOME="${AGENT_HOME:-/home/agent}";
               export PATH="/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:${PATH:-}";
