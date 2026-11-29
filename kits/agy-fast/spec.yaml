@@ -1,0 +1,35 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: "agy-fast"
+description: "Installs Node.js 26 runtime (for agy-fast) and the agy-fast Antigravity plugin."
+
+provides:
+  - "node@26"
+  - "agy-fast@0.3.2"
+
+capabilities:
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command:
+            - sh
+            - -c
+            - >-
+              AGENT_HOME="$(getent passwd "$(id -u)" | cut -d: -f6 || true)";
+              export HOME="${AGENT_HOME:-/home/agent}";
+              export PATH="/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:${PATH:-}";
+              node /opt/agy-fast/scripts/install.mjs install --auto-update off
+          user: "1000"
+          description: Install and enable agy-fast plugin for Antigravity
+
+build: |
+  FROM node:26-trixie-slim AS build
+  RUN mkdir -p /out/usr/local/bin /out/opt/agy-fast && \
+      cp -a /usr/local/bin/node /out/usr/local/bin/node && \
+      npm pack agy-fast@0.3.2 --pack-destination /tmp && \
+      tar -xzf /tmp/agy-fast-*.tgz -C /out/opt/agy-fast --strip-components=1 && \
+      rm -f /tmp/agy-fast-*.tgz
+
+  FROM scratch
+  COPY --from=build /out/ /
