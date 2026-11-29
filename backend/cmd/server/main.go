@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,11 +11,44 @@ import (
 	"syscall"
 	"time"
 
+	"btw-memo/backend/internal/db"
 	"btw-memo/backend/internal/handler"
+)
+
+const (
+	dbStartupTimeout = 10 * time.Second
+	shutdownTimeout  = 5 * time.Second
 )
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	if err := run(logger); err != nil {
+		logger.Error("server exited with error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		return errors.New("DATABASE_URL environment variable is required")
+	}
+
+	dbCtx, cancelDB := context.WithTimeout(ctx, dbStartupTimeout)
+	defer cancelDB()
+
+	pool, err := db.Open(dbCtx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("connect to database: %w", err)
+	}
+	defer pool.Close()
+
+	logger.Info("connected to PostgreSQL")
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -23,15 +57,12 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           handler.NewMux(),
+		Handler:           handler.NewMux(pool),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -45,18 +76,18 @@ func main() {
 	select {
 	case err := <-errCh:
 		if err != nil {
-			logger.Error("server error", "err", err)
-			os.Exit(1)
+			return fmt.Errorf("http server: %w", err)
 		}
+		return nil
 	case <-ctx.Done():
 		logger.Info("shutting down HTTP server")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			logger.Error("graceful shutdown failed", "err", err)
-			os.Exit(1)
+			return fmt.Errorf("graceful shutdown: %w", err)
 		}
 		logger.Info("server stopped")
+		return nil
 	}
 }

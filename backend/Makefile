@@ -1,7 +1,16 @@
+-include ../.env
+
+LOCAL_DATABASE_URL := postgres://btw:btw@localhost:5432/btw_memo?sslmode=disable
+DATABASE_URL ?= $(LOCAL_DATABASE_URL)
+
+ifdef PORT
+export PORT
+endif
+
 .PHONY: dev build lint fmt test cover check
 
 dev:
-	air -c .air.toml
+	DATABASE_URL="$(DATABASE_URL)" air -c .air.toml
 
 build:
 	go build -o ./bin/server ./cmd/server
