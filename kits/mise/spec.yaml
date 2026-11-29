@@ -1,0 +1,43 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: "mise"
+description: "Installs mise tool version manager with persistent tool storage and PATH integration."
+
+provides:
+  - "mise@2026.11.8"
+
+capabilities:
+  - type: com.docker.sandbox/volume@1
+    config:
+      path: /home/agent/.local/share/mise
+      size: 2g
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command:
+            - sh
+            - -c
+            - |
+              set -eu
+              mkdir -p /home/agent/.local/share/mise/shims /home/agent/.local/share/mise/cache /etc/profile.d
+              chown -R 1000:1000 /home/agent/.local/share/mise
+              chmod 755 /usr/local/bin/mise
+              printf '%s\n' \
+                'export MISE_DATA_DIR="/home/agent/.local/share/mise"' \
+                'export MISE_CACHE_DIR="/home/agent/.local/share/mise/cache"' \
+                'export PATH="/home/agent/.local/share/mise/shims:$PATH"' \
+                > /etc/profile.d/mise.sh
+              chmod 644 /etc/profile.d/mise.sh
+              touch /etc/sandbox-persistent.sh
+              if ! grep -q 'MISE_DATA_DIR="/home/agent/.local/share/mise"' /etc/sandbox-persistent.sh; then
+                cat /etc/profile.d/mise.sh >> /etc/sandbox-persistent.sh
+              fi
+          user: "0"
+          description: Configure mise persistent directories and shell PATH
+
+build: |
+  FROM jdxcode/mise:2026.11.8 AS mise
+
+  FROM scratch
+  COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
