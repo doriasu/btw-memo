@@ -14,7 +14,8 @@
     "format": "biome format --write",
     "lint": "biome lint",
     "check": "biome check",
-    "check:fix": "biome check --write"
+    "check:fix": "biome check --write",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@tanstack/react-router": "1.170.46",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.5",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.10.2",
     "@types/react": "^19.2.0",
