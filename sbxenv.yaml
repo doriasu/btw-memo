@@ -13,9 +13,11 @@ name: btw-memo
 # Google Antigravity CLI (agy) 公式 v3 workload kit
 agent: docker.io/sbx/antigravity:latest
 
-# このリポジトリをワークスペースとしてマウント
-# （sbxenv.yaml 自体はデフォルトで read-only マウントされます）
-workspace: .
+# このリポジトリをサンドボックス内の独立クローンとして展開（ホスト側は read-only）
+# エージェントのコミット取り込み: git fetch sandbox-btw-memo
+workspace:
+  path: .
+  clone: true
 
 # ローカル開発用ポートフォワーディング（127.0.0.1 のみバインド）
 # ※ DB ポート (5432) などが必要になった場合は `sbx port publish` またはここへ追記
