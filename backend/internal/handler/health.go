@@ -1,24 +1,53 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"time"
 )
+
+const healthPingTimeout = 5 * time.Second
+
+// Pinger checks backend dependency readiness (satisfied by *pgxpool.Pool).
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
 
 type healthResponse struct {
 	OK bool `json:"ok"`
 }
 
 // NewMux constructs the application's HTTP request multiplexer.
-func NewMux() *http.ServeMux {
+func NewMux(db Pinger) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", Health)
+	mux.HandleFunc("GET /api/health", newHealthHandler(db))
 	return mux
 }
 
-// Health responds with a minimal JSON payload indicating the server is up.
-func Health(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(healthResponse{OK: true})
+func newHealthHandler(db Pinger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+
+		if db == nil {
+			slog.ErrorContext(r.Context(), "health check failed: database pinger is nil")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(healthResponse{OK: false})
+			return
+		}
+
+		pingCtx, cancel := context.WithTimeout(r.Context(), healthPingTimeout)
+		defer cancel()
+
+		if err := db.Ping(pingCtx); err != nil {
+			slog.ErrorContext(r.Context(), "health check database ping failed", "err", err)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(healthResponse{OK: false})
+			return
+		}
+
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(healthResponse{OK: true})
+	}
 }
