@@ -32,5 +32,8 @@ ports:
     host: 8080
 
 sandboxOptions:
+  # ローカル microVM のリソース上限（Vite + Go + Postgres + E2E 想定）
+  cpus: 4
+  memory: 8g
   # サンドボックス内のエージェントによる sbxenv.yaml の書き換えを防止
   writableEnvFiles: false
