@@ -8,6 +8,7 @@
 
 # Frontend (TanStack Start / Vite / Cloudflare)
 node_modules/
+.pnpm-store/
 dist/
 .output/
 .tanstack/
