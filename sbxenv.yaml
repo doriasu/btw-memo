@@ -1,0 +1,32 @@
+# Docker Sandboxes (sbx) 宣言的環境定義ファイル
+# ネットワークポリシーは sbxenv.yaml 外のグローバル設定で管理されます。
+# 初回のみホスト側で以下を実行してください:
+#   sbx policy init balanced
+#
+# 使い方:
+#   sbx env plan   # 適用内容の確認
+#   sbx env run    # サンドボックスの作成・起動（agy が起動します）
+
+schemaVersion: "1"
+name: btw-memo
+
+# Google Antigravity CLI (agy) 公式 v3 workload kit
+agent: docker.io/sbx/antigravity:latest
+
+# このリポジトリをワークスペースとしてマウント
+# （sbxenv.yaml 自体はデフォルトで read-only マウントされます）
+workspace: .
+
+# ローカル開発用ポートフォワーディング（127.0.0.1 のみバインド）
+# ※ DB ポート (5432) などが必要になった場合は `sbx port publish` またはここへ追記
+ports:
+  # フロントエンド: TanStack Start (Vite) 開発サーバ
+  - sandbox: 3000
+    host: 3000
+  # バックエンド: Go API サーバ
+  - sandbox: 8080
+    host: 8080
+
+sandboxOptions:
+  # サンドボックス内のエージェントによる sbxenv.yaml の書き換えを防止
+  writableEnvFiles: false

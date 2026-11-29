@@ -1,0 +1,26 @@
+# OS
+.DS_Store
+
+# Secrets / Env
+.env
+.env.*
+!.env.example
+
+# Frontend (TanStack Start / Vite / Cloudflare)
+node_modules/
+dist/
+.output/
+.tanstack/
+.wrangler/
+
+# Backend (Go)
+backend/bin/
+*.test
+*.out
+
+# Terraform (Phase 8)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
