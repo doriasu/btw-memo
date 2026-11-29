@@ -11,7 +11,9 @@ schemaVersion: "1"
 name: btw-memo
 
 # Google Antigravity CLI (agy) 公式 v3 workload kit
-agent: docker.io/sbx/antigravity:latest
+agent: antigravity
+kits:
+  - docker.io/sbx/antigravity:latest
 
 # このリポジトリをサンドボックス内の独立クローンとして展開（ホスト側は read-only）
 # エージェントのコミット取り込み: git fetch sandbox-btw-memo
