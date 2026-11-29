@@ -29,10 +29,25 @@ frontend-dev:
 	pnpm --dir frontend dev
 
 dev: db-up
-	@trap 'trap - INT TERM EXIT; kill 0 2>/dev/null || true' INT TERM EXIT; \
-	DATABASE_URL="$(DATABASE_URL)" $(MAKE) -C backend dev & \
-	pnpm --dir frontend dev & \
-	wait
+	@set -e; \
+	(cd backend && DATABASE_URL="$(DATABASE_URL)" exec air -c .air.toml) & backend_pid=$$!; \
+	(cd frontend && exec pnpm dev) & frontend_pid=$$!; \
+	cleanup() { \
+		trap - INT TERM EXIT; \
+		kill -TERM "$$backend_pid" "$$frontend_pid" 2>/dev/null || true; \
+		wait "$$backend_pid" "$$frontend_pid" 2>/dev/null || true; \
+	}; \
+	trap cleanup INT TERM EXIT; \
+	while kill -0 "$$backend_pid" 2>/dev/null && kill -0 "$$frontend_pid" 2>/dev/null; do \
+		sleep 0.5; \
+	done; \
+	exit_code=0; \
+	if ! kill -0 "$$backend_pid" 2>/dev/null; then \
+		wait "$$backend_pid" || exit_code=$$?; \
+	else \
+		wait "$$frontend_pid" || exit_code=$$?; \
+	fi; \
+	exit "$$exit_code"
 
 test-db: db-up
 	cd backend && TEST_DATABASE_URL="$(DATABASE_URL)" go test -count=1 ./...
