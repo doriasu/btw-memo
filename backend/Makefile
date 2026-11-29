@@ -1,4 +1,4 @@
-.PHONY: dev build lint fmt check
+.PHONY: dev build lint fmt test cover check
 
 dev:
 	air -c .air.toml
@@ -12,4 +12,11 @@ lint:
 fmt:
 	golangci-lint fmt ./...
 
-check: lint
+test:
+	go test ./...
+
+cover:
+	go test -coverprofile=coverage.out ./...
+	go tool cover -func=coverage.out
+
+check: lint test
