@@ -6,7 +6,7 @@
 
 ## 1. 設計方針と初期案からの見直しポイント
 
-要件に立ち返って検討した結果、初期設計（[BTW_MEMO_DESIGN.md](../BTW_MEMO_DESIGN.md#61-本番-db-スキーマpostgresql)）から以下の方針へ整理しました。
+要件に立ち返って検討した結果、初期設計（[BTW_MEMO_DESIGN.md](../BTW_MEMO_DESIGN.md#61-本番-db-スキーマpostgresql-17--goose--sqlc)）から以下の方針へ整理しました。
 
 | 観点 | 初期案（設計書ドラフト） | **見直し後の論理設計** | 理由 |
 | :--- | :--- | :--- | :--- |
@@ -127,7 +127,7 @@ erDiagram
   - `parent_block_id`: 分岐元の親ブロック（任意・NULL 可）
   - `child_page_id`: 分岐先の `btw` ページ（必須）
   - `anchor_quote`: 分岐時点の親ブロック本文の抜粋スナップショット（任意）
-  - `color_index`: 分岐マーカー／グラフ用の識別色（任意・クライアント計算にするなら省略可）
+  - `color_index`: 分岐マーカー／グラフ用の識別色（※論理検討時の候補。物理設計では DB に持たずフロント側計算で確定）
   - `created_at`: 分岐作成日時（同一ブロックから複数 `btw` が生えた際の並び順にも利用）
 - **なぜ `parent_page_id` と `parent_block_id` の両方を持つのか**:
   - `parent_page_id` は **ツリーの帰属（どのページ配下の枝か）**、`parent_block_id` は **親ページ内のピン留め位置** と役割が異なる。
@@ -157,12 +157,14 @@ erDiagram
 
 ---
 
-## 5. 物理設計（SQL / DDL）に進む前に確定させる残論点
+## 5. 物理設計（SQL / DDL）での確定結果
 
-- [ ] **`blocks` の物理格納方式**: 最初から独立した `blocks` テーブルとして切るか、初期は `pages.blocks`（JSONB）に畳んでドメインモデル層で抽象化するか
-- [ ] **`blocks.position` の表現**: 整数連番（`INTEGER`） vs Fractional Indexing（`TEXT`）
-- [ ] **ID と時刻の型**: ID は `UUID`（UUIDv7）vs `TEXT`（ULID 等）／ 時刻は `TIMESTAMPTZ` vs `BIGINT`（Unix ms）
-- [ ] **`btw_links` の細部**: 正式テーブル名（`btw_links` / `page_branches` 等）および `color_index` を DB で持つか
-- [ ] **親ページ削除時の挙動**: 親ページを削除したとき、配下サブツリーの `btw` ページ本体もトランザクション＋再帰探索で一括削除するか、独立ページとして残すか
-- [ ] **Phase 1 マイグレーションの範囲**: 6 テーブル一括作成 vs Phase 1 で利用する最小テーブルのみ先行作成
-- [ ] **設計書への反映**: 物理設計まで固まった段階で [BTW_MEMO_DESIGN.md](../BTW_MEMO_DESIGN.md)（§2, §3, §6, §8）へ仕様変更を反映する
+残論点はすべて確定し、物理設計・DDL・`goose` ＋ `sqlc` 構成を [phase1-db-physical-design.md](./phase1-db-physical-design.md) および [BTW_MEMO_DESIGN.md](../BTW_MEMO_DESIGN.md)（§5, §6, §7, §8）へ反映済みです。
+
+- [x] **`blocks` の物理格納方式**: 独立した `blocks` テーブルとして定義（複合 FK・`ON DELETE SET NULL (parent_block_id)`・`sqlc` との親和性を優先）
+- [x] **`blocks.position` の表現**: `INTEGER`（`CHECK (position >= 0)` ＋ `UNIQUE (user_id, page_id, position) DEFERRABLE INITIALLY IMMEDIATE`）＋アプリ層バリデーションで `0..N-1` 連番維持（並び替え Tx 内のみ `SET CONSTRAINTS ... DEFERRED`）
+- [x] **ID と時刻の型**: ID は `UUID`（UUIDv7、Go 側採番）／ 時刻は `TIMESTAMPTZ`
+- [x] **`btw_links` の細部**: テーブル名は `btw_links`、`color_index` は DB に持たずフロント側計算
+- [x] **親ページ削除時の挙動**: `btw_links` のみ削除（`ON DELETE CASCADE`）し、子 `btw` ページ本体は独立ページとして残す（誤削除防止）
+- [x] **Phase 1 マイグレーションの範囲**: 最小 3 テーブル（`users` / `pages` / `blocks`）を `00001_init.sql` で先行作成し、Phase 3・4・7 で増分マイグレーションを追加
+- [x] **設計書への反映**: [phase1-db-physical-design.md](./phase1-db-physical-design.md) を作成し、[BTW_MEMO_DESIGN.md](../BTW_MEMO_DESIGN.md)（§2, §3, §5, §6, §7, §8）へ反映済み
