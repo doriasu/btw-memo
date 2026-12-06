@@ -32,12 +32,12 @@ AI ツールの `/btw` 機能に着想を得た、**普段通りに自由にメ�
 | 観点 | 方針 | 理由 |
 | :--- | :--- | :--- |
 | **紙の質感（体験）** | 物質的な紙の見た目ではなく、**体験としての紙の気楽さ**を再現する | 書き始めの儀式（ファイル名・ブランチ名・フォルダ選択）をなくし、一方向に縛られず思考を横に逃がせるようにする |
-| **書き心地** | **1ブランチ ＝ 1枚の完全な自由テキストメモ** | 行ごとに Git ノードやブロック枠を強制すると、改行・箇条書き・複数行選択・Undo といった普通の書くリズムが壊れるため |
+| **書き心地** | **1ページ ＝ 段落ブロック（Markdown 平文）の自由メモ** | 見た目上の重たいブロック枠を強制せず、改行・箇条書き・コピペ・Undo のリズムを保ちつつ、データ上は段落ブロック単位で `btw` を安全に紐づけられるようにする |
 | **空間設計** | **無限キャンバス（FigJam 等）にはしない** | ズーム・パン・自由配置はあとから読み返しにくく迷子になりやすいため、常に固定スケールの 2 ペインに収める |
-| **ページ管理** | **複数ページをフラットに並べる（フォルダ階層なし）** | メモ帳を使い分ける感覚でページを分けつつ、フォルダ整理の手間と実装コストを避ける。1行目をそのままタイトルにする |
+| **ページ管理** | **複数ページをフラットに並べる（フォルダ階層なし）** | メモ帳を使い分ける感覚でページを分けつつ、フォルダ整理の手間と実装コストを避ける。先頭ブロックの 1 行目をそのままタイトルにする |
 | **文脈の保持** | **`btw` を開いても親のメモを flush（非表示化）しない** | 人は直前の内容を記憶し続けられないため、左ペインに元のメモを見せたまま右ペインで脱線できるようにする |
 | **ブランチ構造** | **merge なしの純粋な分岐ツリー（木構造）** | メモに統合の義務はない。脱線したまま放置しても、脱線先が本題になってもよい。可視化グラフも交差線なく綺麗になる |
-| **root の再定義** | **任意の `btw` を新ページの `root` として独立できる** | 脱線先が大きく育ったとき、配下の `btw` 群ごと新しいページへ昇格（再定義）できる |
+| **独立ページ化** | **任意の `btw` やブロック群を独立ページとして切り出せる** | 脱線先が大きく育ったとき、元の思考の文脈を壊さず新しい独立ページ（clone 方式）として切り出せる |
 | **横断リンク** | **Scrapbox 風インライン `#タグ`（全ページ横断）** | merge やフォルダ管理なしで、異なるページ・異なる `btw` 枝どうしを連想的に横断・発見できるようにする |
 | **操作体系** | **Git コマンドを一切打たせない** | すべての分岐・移動・振り返りを、キーボードショートカットと自然なクリック操作だけで完結させる |
 
@@ -57,10 +57,10 @@ AI ツールの `/btw` 機能に着想を得た、**普段通りに自由にメ�
 画面は原則 **左ペイン（親メモ）** と **右ペイン（現在の `btw` / 関連表示）** の 2 列で構成される（`lg` 未満の狭い画面では 1 ペイン切替＋上部の親メモ文脈バーで文脈を維持する。詳細は [§3.5 レスポンシブ設計仕様](#35-レスポンシブ設計仕様pc主軸スマホ実用対応) を参照）。
 
 #### エディタ体験（左右共通）
-- ネイティブの `<textarea>` と、同一のフォント・行間・折り返しを持つ透明背景のオーバーレイ（backdrop）を重ねて描画。
-- `Enter`、空行、箇条書き、複数行ドラッグ選択、コピペ、IME 変換、`⌘Z`（Undo）がすべて OS 標準通りに動作。
-- 本文中で **`btw` の分岐元になった語句／行** は控えめなマーカー下線でハイライトされ、**インライン `#タグ`** は淡いタグ背景でハイライトされる（横幅メトリクスを変えないためキャレット位置は一切ずれない）。
-- 親メモの本文を後から編集しても、編集前後の共通プレフィックス／サフィックス差分から子 `btw` の `anchorStart` / `anchorEnd` を自動補正し、マーカー位置を追従させる。
+- 1 枚のページは順序付き段落ブロック（`blocks`、Markdown 互換平文）で構成し、見た目上のブロック枠を強制しない自然な書き心地を維持する（Phase 2〜3 の UI 実装時に `<textarea>` ＋透明 backdrop 等でキャレットずれのない描画を行う）。
+- `Enter`、空行、箇条書き、複数行選択、コピペ、IME 変換、`⌘Z`（Undo）が OS 標準通りに動作する。
+- 本文中で **`btw` の分岐元になった段落ブロック** は控えめなマーカー／バッジでハイライトされ、**インライン `#タグ`** は淡いタグ背景でハイライトされる。
+- `btw` の分岐起点は **段落ブロック単位（`parent_block_id`）** で紐づけるため、文字オフセット補正の複雑さを排除しつつ、親ブロック削除時も `parent_block_id` を `NULL` 化するだけで `parent_page_id` と分岐時の引用スナップショット（`anchor_quote`）を維持できる。
 
 #### `btw` の分岐とスライド挙動
 1. **分岐の開始**:
@@ -75,7 +75,7 @@ AI ツールの `/btw` 機能に着想を得た、**普段通りに自由にメ�
 
 #### 右ペインの 3 つの状態
 1. **アクティブな `btw` メモ編集**:
-   - 分岐元の引用表示（クリックで左メモのアンカー箇所へフォーカス）、`+ さらにbtw`、`独立ページにする`（`root` 再定義）、`削除`（配下に子がある場合は確認ダイアログ）、`一覧へ` を備える。
+   - 分岐元の引用表示（クリックで左メモのアンカー箇所へフォーカス）、`+ さらにbtw`、`独立ページにする`（clone 方式）、`削除`（配下に子がある場合は確認ダイアログ）、`一覧へ` を備える。
 2. **`#タグ` 関連メモ一覧（Scrapbox 風横断ビュー）**:
    - 本文中の `#タグ` クリック時のフローティングメニュー、メモ下部のタグチップ、または余白一覧のタグをクリックすると、**左ペインを消さずに右ペインへそのタグを含む全メモ一覧**を表示。
    - 各カードに「ページ名 › ブランチパス」・本文プレビュー・他タグを表示し、カードクリックでそのブランチへ移動（別ページの `btw` へも 1 クリックで遷移）、別タグクリックで連想ホップ、「グラフで見る」でタグ絞り込みグラフへ遷移できる。
@@ -96,18 +96,18 @@ AI ツールの `/btw` 機能に着想を得た、**普段通りに自由にメ�
 - **タグ強調バー**: ページ内メモの `#タグ` を上部に一覧表示。タグを選ぶと該当メモがツリー全体で強調され、他のメモは薄く表示される。
 - **系譜ハイライト＆ジャンプ**: 任意のカードにホバーするとルートまでの思考の道筋（ノードと辺）がハイライトされ、クリックするとそのメモが開いた状態で「書くモード」へ遷移する。
 
-### 3.4 複数ページ管理と `root` の再定義
-- **1ページ ＝ 1冊のメモ帳（1つの `root` とその `btw` ツリー）**:
-  - 左端に開閉可能なフラットなページ一覧（ピン留め優先＋更新日時順）。フォルダや階層は作らない。
-  - 新規作成時はタイトル入力を求めず即書き始められ、`root` メモの 1 行目をページタイトルとして表示する。
-  - グラフ可視化は原則 1 ページ単位で描画し、思考ツリーが肥大化・混線しないように保つ。
+### 3.4 複数ページ管理と独立ページ化（clone 方式）
+- **すべてのページを対等な `pages` として統一管理**:
+  - トップレベルページも `btw` 分岐先も、データモデル上はすべて 1 枚の `page`（段落ブロックの集合体）として扱い、親子関係だけを `btw_links` で表現する。
+  - 左端に開閉可能なフラットなトップレベルページ一覧（`btw_links.child_page_id` に登場しない `pages` をピン留め優先＋更新日時順に表示）。フォルダや階層は作らない。
+  - 新規作成時はタイトル入力を求めず即書き始められ、先頭ブロックの 1 行目をページタイトルとして表示する。
+  - グラフ可視化は原則 1 つのトップレベルページ配下のツリー単位で描画し、思考ツリーが肥大化・混線しないように保つ。
 - **全ページ横断 `#タグ`**:
-  - `#タグ` の補完・関連メモ一覧・ホップは **すべてのページを横断** して機能する。
-  - 関連メモカードには「ページ名 › ブランチパス」を表示し、別ページの特定 `btw` へも 1 クリックで移動できる。
-- **`btw` からの `root` 再定義（独立ページ化 / Promote）**:
-  - 任意の `btw` メモをベースに新しいページを作成し、その `btw` を新ページの `root` として再定義できる。
-  - 配下にぶら下がっている子孫 `btw` 群も、親子関係とアンカーを維持したまま新ページの `page_id` へ一括移動する。
-  - 元のページとの由来を残したい場合は、新ページ側に `origin_page_id` / `origin_quote`（任意）をメタ情報として保持する。
+  - `#タグ` の補完・関連ページ一覧・ホップは **すべてのページを横断** して機能する（`btw` 作成時に親ページのタグは複製しない）。
+  - 関連カードには「トップレベルページ名 › ブランチパス」を表示し、別ページの特定 `btw` へも 1 クリックで移動できる。
+- **`btw` からの独立ページ化（clone 方式）**:
+  - 任意の `btw` ページ（または選択ブロック群）から、対象ブロックを新しい `block_id` で複製（clone）して新しいトップレベル `page` を作成できる。
+  - 元の思考の文脈（元の `btw` 枝）を壊さずに切り出せるため、由来管理用の専用カラムも不要になる。なお、親ページ削除時は `btw_links` のみを削除し、子 `btw` ページ本体は誤削除防止のため独立ページとして残す。
 
 ### 3.5 レスポンシブ設計仕様（PC主軸＋スマホ実用対応）
 PC（`lg` 以上）での 2 ペイン・スライド体験を主軸としつつ、スマホ（375px〜）やタブレットでも閲覧・自由メモ執筆・`btw` 分岐・`#タグ` 横断・グラフ閲覧をストレスなく完結できるレスポンシブ設計とする。ブレークポイントは Tailwind CSS v4 標準値（`sm: 640px` / `md: 768px` / `lg: 1024px` / `xl: 1280px`）を使用する。
@@ -160,24 +160,24 @@ PC（`lg` 以上）での 2 ペイン・スライド体験を主軸としつつ�
 | 役割 | 採用技術 | 備考 |
 | :--- | :--- | :--- |
 | **フロントエンド** | TanStack Start（React / TypeScript / Tailwind CSS v4） | 本番は Cloudflare（Pages / Workers）配信 |
-| **バックエンド API** | Go（`net/http` or `chi` ＋ `pgx`） | 本番は GCP Cloud Run（最小インスタンス 0） |
-| **データベース** | PostgreSQL | ローカルは Docker（`compose.yaml`）、本番は **Neon**（無料枠・Scale-to-Zero・RLS 利用可） |
+| **バックエンド API** | Go（`net/http` or `chi` ＋ `pgx/v5` ＋ `goose` ＋ `sqlc`） | 本番は GCP Cloud Run（最小インスタンス 0）。マイグレーションは `goose`、型安全クエリ生成は `sqlc` |
+| **データベース** | PostgreSQL 17 | ローカルは Docker（`compose.yaml`）、本番は **Neon**（無料枠・Scale-to-Zero・RLS 利用可） |
 | **認証** | Clerk | Passkey ＋ Google OAuth / メールリンク併用（設定はダッシュボード管理、キーは Secret Manager） |
 | **インフラ管理** | Terraform（`infra/`） | Cloudflare / GCP Cloud Run / Secret Manager / Neon をコード管理 |
 
 ### 5.2 レイヤー別の役割分担と重要ルール
 
-「認証情報のメンテナンスを自前でやりたくない」「Passkey も使いたい」「`root` 再定義やタグ同期のトランザクションは安全に扱いたい」という要件から、役割を明確に分離する。
+「認証情報のメンテナンスを自前でやりたくない」「Passkey も使いたい」「ブロック保存や独立ページ化（clone）・タグ同期のトランザクションは安全に扱いたい」という要件から、役割を明確に分離する。
 
 | レイヤー | 担当 | 管理するもの |
 | :--- | :--- | :--- |
 | **認証・アカウント管理** | **Clerk（完全委託）** | ログイン／サインアップ UI、Passkey（WebAuthn）、Google OAuth、メールリンク、セッション発行・更新、MFA、不正アクセス対策 |
-| **アプリ API / トランザクション** | **Go API（Cloud Run）** | Clerk JWT の検証、`clerk_user_id → 自前 user_id` 解決、`root` 再定義やタグ同期の原子的トランザクション（`BeginTx`）、Webhook 受信 |
-| **アプリデータ永続化** | **PostgreSQL（Neon / Docker）** | 自前 `users` / `auth_identities`（紐づけのみ）と、`pages` / `memos` / `memo_tags`、複合外部キー制約、RLS |
+| **アプリ API / トランザクション** | **Go API（Cloud Run）** | Clerk JWT の検証、`clerk_user_id → 自前 user_id` 解決、ブロック差分同期・独立ページ化（clone）・タグ同期の原子的トランザクション（`BeginTx`）、Webhook 受信 |
+| **アプリデータ永続化** | **PostgreSQL（Neon / Docker）** | 自前 `users` / `auth_identities`（紐づけのみ）と、`pages` / `blocks` / `btw_links` / `page_tags`、複合外部キー制約、RLS |
 
 #### 設計上の重要ルール
 - **自前 DB に認証の機密情報を持たない**: パスワードハッシュ、`sessions` テーブル、`passkeys` テーブルは一切作らない。メールアドレスや表示名・アイコンも基本的に Clerk 側（フロントの Clerk SDK / JWT）を正とし、自前 DB には持たない（二重管理・同期ズレを防ぐ）。
-- **自前の `users.id`（ULID / UUIDv7 等）を 1 枚挟む**: `pages.user_id` や `memos.user_id` に Clerk の ID（`user_2xxx...`）を直接書かない。将来 Clerk から別認証（Auth0 / Firebase / Better Auth 等）へ移行したくなっても、メモデータ側の `user_id` を一切書き換えずに済む。
+- **自前の `users.id`（UUIDv7）を 1 枚挟む**: `pages.user_id` や `blocks.user_id` に Clerk の ID（`user_2xxx...`）を直接書かない。将来 Clerk から別認証（Auth0 / Firebase / Better Auth 等）へ移行したくなっても、メモデータ側の `user_id` を一切書き換えずに済む。
 - **Passkey 単体にしない**: Passkey はベンダー間エクスポート不可＋端末紛失時の詰みリスクがあるため、Clerk 側で **Passkey ＋ Google OAuth（またはメールリンク）** を併用する。
 
 ### 5.3 想定ディレクトリ構成（モノレポ案）
@@ -189,20 +189,26 @@ btw-memo/
 ├── infra/              # Terraform（Cloudflare / GCP Cloud Run / Secret Manager / Neon）
 │   └── environments/
 │       └── prod/
-├── backend/            # Go API サーバ（net/http or chi + pgx）
-│   ├── cmd/server/
+├── backend/            # Go API サーバ（net/http or chi + pgx/v5 + goose + sqlc）
+│   ├── sqlc.yaml       # sqlc 設定（UUIDv7 / time.Time マッピング）
+│   ├── cmd/
+│   │   ├── server/
+│   │   └── migrate/    # goose マイグレーション実行 CLI
+│   ├── db/
+│   │   ├── migrations/ # goose 連番 SQL（//go:embed でテスト共用）
+│   │   ├── queries/    # sqlc 用の手書き SQL クエリ
+│   │   └── schema.sql  # pg_dump --schema-only の最新スナップショット
 │   ├── internal/
 │   │   ├── auth/       # ダミーミドルウェア → Phase 7 で Clerk JWT 検証に差し替え
-│   │   ├── db/         # Postgres 接続・トランザクション・RLS セッション設定
-│   │   ├── repo/       # userId 束縛リポジトリ層
+│   │   ├── db/         # Postgres 接続・goose 実行・sqlcgen（自動生成）
+│   │   ├── repo/       # userId 束縛リポジトリ層（sqlcgen を薄くラップ）
 │   │   └── handler/    # HTTP ハンドラ
-│   ├── migrations/
 │   └── Dockerfile
 └── frontend/           # TanStack Start (React + TypeScript)
     └── src/
         ├── routes/
         ├── components/
-        └── lib/        # API クライアント・タグ抽出・アンカー補正など
+        └── lib/        # API クライアント・タグ抽出など
 ```
 
 > **PostgreSQL の利点**: ローカルは `compose.yaml` の Postgres、本番は Neon に接続先 URL（`DATABASE_URL`）を切り替えるだけで同一 SQL・標準 `BeginTx`・RLS がそのまま動く（将来 VM や Cloud SQL へ移すのも接続文字列の変更のみ）。
@@ -211,95 +217,134 @@ btw-memo/
 
 ## 6. データモデル・DB スキーマ設計
 
-### 6.1 本番 DB スキーマ（PostgreSQL）
+詳細な論理設計・物理設計の経緯とインデックス・制約意図は [docs/phase1-db-logical-design.md](./docs/phase1-db-logical-design.md) および [docs/phase1-db-physical-design.md](./docs/phase1-db-physical-design.md) を参照。
+
+### 6.1 本番 DB スキーマ（PostgreSQL 17 ＋ `goose` ＋ `sqlc`）
 
 設計ポイント：
-1. **全アプリテーブルに `user_id` を持たせる**: `memo_tags` にも `user_id` を非正規化して持たせることで、全ページ横断の `#タグ` 補完・関連メモ検索が `WHERE user_id = $1 AND tag ...` の単一インデックスで完結し、他ユーザーのタグが絶対に混入しない。
-2. **複合外部キー `(user_id, page_id)` / `(user_id, parent_id)` / `(user_id, memo_id)`**: 「他人のページやメモを親に指定して `btw` をぶら下げる」不正を DB 制約レベルで遮断する。
-3. **時刻の型**: Unix ms を使う場合は PostgreSQL の 32bit `INTEGER` では溢れるため **`BIGINT`** を使用する（必要に応じて `TIMESTAMPTZ` へ置き換えても可）。
+1. **統一 `pages` ＋ 独立 `blocks` ＋ 分岐エッジ `btw_links`**: トップレベルページも `btw` 先もすべて `pages` として扱い、段落ブロックを `blocks`（`position INTEGER`）、分岐関係のみを `btw_links` に分離する。
+2. **型規約**: 主キー ID は **`UUID`（UUIDv7、Go 側採番）**、時刻は **`TIMESTAMPTZ`** を統一採用する。
+3. **多層ユーザー隔離**: 全アプリテーブルに `user_id UUID NOT NULL` を持たせ、複合外部キー `(user_id, page_id)` / `(user_id, parent_page_id, parent_block_id)` でユーザー跨ぎ参照を DB 制約レベルで遮断する。
+4. **増分マイグレーション方針**: Phase 1 では最小 3 テーブル（`users` / `pages` / `blocks`）を `00001_init.sql` で作成し、Phase 3（`btw_links`）・Phase 4（`page_tags`）・Phase 7（`auth_identities`）で順に `goose` マイグレーションを追加する。
 
 ```sql
 -- ============================================================
--- 1. ユーザー・認証紐づけテーブル（最小構成）
+-- Phase 1: 00001_init.sql（最小 3 テーブル）
 -- ============================================================
 
 -- 自前の内部ユーザー（アプリのすべてのデータはこの id に紐づく）
 CREATE TABLE users (
-  id         TEXT PRIMARY KEY, -- ULID / UUIDv7（推測不可能な自前ID）
-  created_at BIGINT NOT NULL,  -- Unix ms
-  updated_at BIGINT NOT NULL
+    id         UUID        PRIMARY KEY, -- UUIDv7（Go 側採番）
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 外部認証（Clerk 等）と自前 users.id の紐づけ
--- 将来、認証プロバイダを乗り換える際はこのテーブルの差し替えだけで済む
-CREATE TABLE auth_identities (
-  id               TEXT PRIMARY KEY,
-  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  provider         TEXT NOT NULL, -- 'clerk'
-  provider_user_id TEXT NOT NULL, -- Clerk の userId (例: 'user_2abc...')
-  created_at       BIGINT NOT NULL,
-  UNIQUE (provider, provider_user_id)
-);
-CREATE INDEX idx_auth_identities_user ON auth_identities(user_id);
-
--- ============================================================
--- 2. アプリデータテーブル（全テーブルに user_id ＋ 複合外部キー）
--- ============================================================
-
--- ページ（＝1冊のメモ帳。フラット管理、フォルダなし）
+-- ページ（トップレベルページも btw 先もすべて対等な 1 枚のページ）
 CREATE TABLE pages (
-  id             TEXT PRIMARY KEY,
-  user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  root_memo_id   TEXT,
-  pinned         BOOLEAN NOT NULL DEFAULT FALSE,
-  origin_page_id TEXT, -- btwから独立した場合の由来（任意）
-  origin_quote   TEXT,
-  created_at     BIGINT NOT NULL,
-  updated_at     BIGINT NOT NULL,
-  UNIQUE (user_id, id),
-  FOREIGN KEY (user_id, origin_page_id) REFERENCES pages(user_id, id) ON DELETE SET NULL
+    id         UUID        PRIMARY KEY,
+    user_id    UUID        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    pinned     BOOLEAN     NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_pages_user_id_id UNIQUE (user_id, id)
 );
-CREATE INDEX idx_pages_user_order ON pages(user_id, pinned DESC, updated_at DESC);
+CREATE INDEX idx_pages_user_list
+    ON pages (user_id, pinned DESC, updated_at DESC, id DESC);
 
--- メモ（＝1ブランチ。mergeなしの純粋な自己参照ツリー）
-CREATE TABLE memos (
-  id           TEXT PRIMARY KEY,
-  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  page_id      TEXT NOT NULL,
-  parent_id    TEXT, -- root の場合は NULL
-  anchor_start INTEGER,
-  anchor_end   INTEGER,
-  anchor_quote TEXT,
-  text         TEXT NOT NULL DEFAULT '',
-  color_index  INTEGER NOT NULL DEFAULT 0,
-  created_at   BIGINT NOT NULL,
-  updated_at   BIGINT NOT NULL,
-  UNIQUE (user_id, id),
-  FOREIGN KEY (user_id, page_id) REFERENCES pages(user_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (user_id, parent_id) REFERENCES memos(user_id, id) ON DELETE CASCADE
+-- ページを構成する段落ブロック（Markdown 互換平文）
+CREATE TABLE blocks (
+    id         UUID        PRIMARY KEY,
+    user_id    UUID        NOT NULL,
+    page_id    UUID        NOT NULL,
+    position   INTEGER     NOT NULL,
+    text       TEXT        NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_blocks_position_non_negative CHECK (position >= 0),
+    CONSTRAINT fk_blocks_page
+        FOREIGN KEY (user_id, page_id) REFERENCES pages (user_id, id) ON DELETE CASCADE,
+    CONSTRAINT uq_blocks_user_page_id UNIQUE (user_id, page_id, id),
+    CONSTRAINT uq_blocks_user_page_position
+        UNIQUE (user_id, page_id, position) DEFERRABLE INITIALLY IMMEDIATE
 );
-CREATE INDEX idx_memos_user_page ON memos(user_id, page_id);
-CREATE INDEX idx_memos_user_parent ON memos(user_id, parent_id);
 
--- 全ページ横断のインライン #タグ検索インデックス（本文保存時に自動同期）
-CREATE TABLE memo_tags (
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  memo_id TEXT NOT NULL,
-  tag     TEXT NOT NULL,
-  PRIMARY KEY (user_id, memo_id, tag),
-  FOREIGN KEY (user_id, memo_id) REFERENCES memos(user_id, id) ON DELETE CASCADE
+-- ============================================================
+-- Phase 3: 00002_create_btw_links.sql（分岐エッジ）
+-- ============================================================
+CREATE TABLE btw_links (
+    id              UUID        PRIMARY KEY,
+    user_id         UUID        NOT NULL,
+    parent_page_id  UUID        NOT NULL,
+    parent_block_id UUID,
+    child_page_id   UUID        NOT NULL,
+    anchor_quote    TEXT        NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_btw_links_no_self_loop CHECK (parent_page_id <> child_page_id),
+    CONSTRAINT uq_btw_links_user_child_page UNIQUE (user_id, child_page_id),
+    -- 親ページ削除時はリンクのみ削除し、子 btw ページ本体は独立ページとして残す
+    CONSTRAINT fk_btw_links_parent_page
+        FOREIGN KEY (user_id, parent_page_id) REFERENCES pages (user_id, id) ON DELETE CASCADE,
+    CONSTRAINT fk_btw_links_child_page
+        FOREIGN KEY (user_id, child_page_id) REFERENCES pages (user_id, id) ON DELETE CASCADE,
+    -- 親ブロック削除時は parent_block_id のみ NULL 化（PostgreSQL 15+ 列指定 SET NULL）
+    CONSTRAINT fk_btw_links_parent_block
+        FOREIGN KEY (user_id, parent_page_id, parent_block_id)
+        REFERENCES blocks (user_id, page_id, id) ON DELETE SET NULL (parent_block_id)
 );
-CREATE INDEX idx_memo_tags_user_tag ON memo_tags(user_id, tag);
+CREATE INDEX idx_btw_links_user_parent_page
+    ON btw_links (user_id, parent_page_id, created_at ASC, id ASC);
+CREATE INDEX idx_btw_links_user_parent_block
+    ON btw_links (user_id, parent_page_id, parent_block_id)
+    WHERE parent_block_id IS NOT NULL;
+
+-- ============================================================
+-- Phase 4: 00003_create_page_tags.sql（全ページ横断 #タグ索引）
+-- ============================================================
+CREATE TABLE page_tags (
+    user_id UUID NOT NULL,
+    page_id UUID NOT NULL,
+    tag     TEXT NOT NULL,
+    PRIMARY KEY (user_id, page_id, tag),
+    CONSTRAINT chk_page_tags_tag_normalized
+        CHECK (
+            length(tag) > 0
+            AND tag = btrim(tag)
+            AND tag !~ '[[:space:]]'
+            AND left(tag, 1) <> '#'
+        ),
+    CONSTRAINT fk_page_tags_page
+        FOREIGN KEY (user_id, page_id) REFERENCES pages (user_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_page_tags_user_tag ON page_tags (user_id, tag, page_id);
+
+-- ============================================================
+-- Phase 7: 00004_create_auth_identities.sql（外部認証紐づけ）
+-- ============================================================
+CREATE TABLE auth_identities (
+    id               UUID        PRIMARY KEY,
+    user_id          UUID        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    provider         TEXT        NOT NULL, -- 例: 'clerk'
+    provider_user_id TEXT        NOT NULL, -- Clerk の userId (例: 'user_2abc...')
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_auth_identities_provider_valid
+        CHECK (length(provider) > 0 AND provider = btrim(provider)),
+    CONSTRAINT chk_auth_identities_provider_user_id_valid
+        CHECK (length(provider_user_id) > 0 AND provider_user_id = btrim(provider_user_id)),
+    CONSTRAINT uq_auth_identities_provider_user UNIQUE (provider, provider_user_id)
+);
+CREATE INDEX idx_auth_identities_user_id ON auth_identities (user_id);
 ```
 
-### 6.2 `btw` を新ページの `root` に再定義（Promote）する際のデータ操作
+### 6.2 独立ページ化（clone 方式）のデータ操作
 
 1 トランザクション内で以下を実行する：
 
-1. 対象 `btw` およびその全子孫メモを再帰 CTE（`WITH RECURSIVE`）で取得（`user_id` 一致確認、対象が既に `root` の場合はエラー）。
-2. `pages` に新レコードを作成（`root_memo_id = 対象btw.id`、任意で `origin_page_id` / `origin_quote` を記録）。
-3. 対象 `btw` の `parent_id`, `anchor_start`, `anchor_end`, `anchor_quote` を `NULL` に更新。
-4. 対象 `btw` および取得した全子孫メモの `page_id` を新ページ ID に一括更新。
+1. コピー元ページ（または指定ブロック群。明示指定時の空配列 `[]` は `400`）がログインユーザー（`user_id = $1`）所有であることを検証し、対象ブロックを `position ASC` で取得する。
+2. 新しいトップレベル `pages` レコードを UUIDv7 で作成する（`btw_links` には登録しない）。
+3. 取得したブロック群を新しい UUIDv7 と `position = 0..N-1` で新 `page_id` 配下の `blocks` として複製（clone）する。
+4. 複製後のブロック本文から `#タグ` を抽出し、新ページの `page_tags` を同期する（Phase 4 以降）。
+
+> 将来的に「複製ではなく元の `btw` 枝そのものを切り離してトップレベル化（移動）」したくなった場合も、該当 `btw_links` レコードを 1 行削除するだけで対応可能。
 
 ### 6.3 （参考）プロトタイプ時のクライアント状態モデル
 
@@ -361,35 +406,36 @@ CREATE INDEX idx_memo_tags_user_tag ON memo_tags(user_id, tag);
 Clerk の `user.created` Webhook だけに頼ると、サインアップ直後の初回 API リクエストと Webhook 到着が競合してエラーになりやすい。そのため **Go 認証ミドルウェア側での JIT 作成** を基本とする：
 
 1. `SELECT user_id FROM auth_identities WHERE provider = 'clerk' AND provider_user_id = $1` を実行。
-2. 見つからなければ、新しい自前 `user_id`（ULID / UUIDv7）を生成し、1 トランザクション内で `users` と `auth_identities` を作成する（同時リクエスト競合時は `UNIQUE (provider, provider_user_id)` 制約違反を捕捉して再 `SELECT` する冪等実装にする）。
+2. 見つからなければ、新しい自前 `user_id`（UUIDv7）を生成し、1 トランザクション内で `users` と `auth_identities` を作成する（同時リクエスト競合時は `UNIQUE (provider, provider_user_id)` 制約違反を捕捉して再 `SELECT` する冪等実装にする）。
 
 #### 3. 退会・削除の同期：Clerk Webhook（`user.deleted`）
 - Clerk の Webhook エンドポイント（例: `POST /api/webhooks/clerk`）を Go API に 1 本用意する。
 - Svix 署名ヘッダを必ず検証した上で、`user.deleted` イベントを受け取ったら：
   - `auth_identities` から該当 `user_id` を特定し、`DELETE FROM users WHERE id = $1` を実行。
-  - `ON DELETE CASCADE` により、該当ユーザーの `pages` / `memos` / `memo_tags` が DB から一括で完全削除される。
+  - `ON DELETE CASCADE` により、該当ユーザーの `pages` / `blocks` / `btw_links` / `page_tags` が DB から一括で完全削除される。
 
 ### 7.2 多層防御とトランザクション設計
 
 以下の 4 層でユーザー隔離とデータ整合性を担保する：
 
-1. **認証ミドルウェア層**: すべての業務 API は認証ミドルウェアを通過し、検証済みの `ctx.UserID` だけを受け取る。
-2. **データアクセス層（Repository ラッパー）**: DB 呼び出しを `repo.NewUserRepo(db, userID)` のように **`userId` 束縛済みのリポジトリ経由に限定**し、`WHERE user_id = $1` の書き忘れを構造的に防ぐ。
+1. **認証ミドルウェア層**: すべての業務 API は認証ミドルウェアを通過し、検証済みの `ctx.UserID`（`uuid.UUID`）だけを受け取る。
+2. **データアクセス層（Repository ラッパー）**: DB 呼び出しを `repo.NewUserRepo(pool, userID)` のように **`userId` 束縛済みのリポジトリ経由に限定**し、`sqlc` 生成クエリへ必ず `r.userID` を自動注入して `WHERE user_id = $1` の書き忘れを構造的に防ぐ。読み取り・書き込みは共通トランザクションヘルパー（`withTx` / `withPageWriteTx`）を経由させ、ロック順序と将来の RLS 注入箇所を 1 箇所に集約する。
 3. **DB 制約 ＋ トランザクション（`BeginTx`）**:
-   - 複合外部キー `(user_id, page_id)` / `(user_id, parent_id)` により、他ユーザーのリソース参照を PostgreSQL エンジン側で拒否。
-   - 複数テーブルを跨ぐ更新は標準トランザクションで原子的に実行する。
+   - 複合外部キー `(user_id, page_id)` / `(user_id, parent_page_id, parent_block_id)` により、他ユーザーのリソース参照を PostgreSQL エンジン側で拒否。
+   - ページ配下を変更する全トランザクションは `withPageWriteTx` で最初に親 `pages` 行をロック（`UPDATE pages SET updated_at = now() ... RETURNING id`＝`FOR NO KEY UPDATE` 相当。削除時のみ `FOR UPDATE`）してから子テーブルを更新し、AB-BA デッドロックを防ぐ。
 4. **PostgreSQL Row Level Security（RLS）**（Phase 8 で有効化）:
-   - 全テーブルに `user_id` が揃っているため、トランザクション開始時に `SET LOCAL app.current_user_id = ...` を設定して RLS ポリシーを有効化すれば、万一クエリに `WHERE user_id` を書き漏らしても DB 層で完全に遮断できる。
+   - アプリデータ 4 テーブル（`pages` / `blocks` / `btw_links` / `page_tags`）を対象とし、トランザクション先頭で `SELECT set_config('app.current_user_id', $1, true)` を実行し、`user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid` の fail-closed ポリシー＋アプリ専用ロール（`NOSUPERUSER NOBYPASSRLS`）＋`FORCE ROW LEVEL SECURITY` を適用する（`users` / `auth_identities` は認証解決用のためテナント RLS 対象外）。
 
 #### `btw-memo` 特有の境界チェックとトランザクション
 
 | 操作 | 起きうる事故 | 防ぎ方 |
 | :--- | :--- | :--- |
-| **`btw` 新規作成** | 他人の `memo.id` を `parent_id` に指定 | 複合外部キー `(user_id, parent_id)` ＋ `WHERE user_id = $1` で拒否 |
-| **メモ保存＋タグ同期** | 本文だけ更新されて `#タグ` や子アンカー位置が不整合になる | `memos` 更新・子アンカー補正・`memo_tags` 差し替えを 1 トランザクションで一括実行 |
-| **`root` 再定義（独立ページ化）** | 途中失敗でツリーが分裂する／他人の枝を奪う | 再帰 CTE で対象と全子孫（`user_id = $1`）を取得し、`pages` 作成＋対象 `parent_id = NULL`＋子孫 `page_id` 更新を 1 トランザクションで一括実行 |
-| **`#タグ` 補完・関連メモ取得** | 他ユーザーのタグ名や件数が補完候補に漏れる | `memo_tags` を必ず `WHERE user_id = $1` で絞る |
-| **不正 ID へのアクセス（IDOR）** | 他人の ID か存在しない ID かを推測される | 推測不能な ULID / UUIDv7 を採用し、権限不一致時も `403` ではなく一律 `404 Not Found` を返す |
+| **`btw` 新規作成** | 他人の `page_id` / `block_id` を親に指定 | 複合外部キー `(user_id, parent_page_id)` / `(user_id, parent_page_id, parent_block_id)` ＋ `WHERE user_id = $1` で拒否 |
+| **ブロック保存＋位置正規化＋タグ同期** | 全削除＋再挿入による全 `btw` アンカー消失／デッドロック／0 ブロック化／`position` 不整合 | `withPageWriteTx` で親 `pages` を先にロックし、`N >= 1`・`position = 0..N-1` を検証した上で **既存 `block.id` を維持する差分同期**（`SET CONSTRAINTS ... DEFERRED` 併用）と `page_tags` 差し替えを 1 トランザクションで実行 |
+| **親ブロック削除** | 配下の `btw` ページが巻き添え削除／孤児化する | `ON DELETE SET NULL (parent_block_id)` でアンカー列だけ `NULL` 化し、`parent_page_id` と `anchor_quote` を維持 |
+| **独立ページ化（clone）** | 途中失敗で一部ブロックだけ複製される／他人のブロックを複製する | `WHERE user_id = $1` 検証の上で新 `pages` 作成＋対象 `blocks` 複製＋`page_tags` 同期を 1 トランザクションで実行 |
+| **`#タグ` 補完・関連ページ取得** | 他ユーザーのタグ名や件数が補完候補に漏れる | `page_tags` を必ず `WHERE user_id = $1` で絞る |
+| **不正 ID へのアクセス（IDOR）** | 他人の ID か存在しない ID かを推測される | 推測不能な UUIDv7 を採用し、権限不一致時も `403` ではなく一律 `404 Not Found` を返す |
 
 ### 7.3 フロントエンド（ブラウザ側）の隔離
 
@@ -408,7 +454,7 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 1. **1 フェーズ ＝ 1 つの関心事だけ足す**
    - DB・認証・2ペイン・タグ・グラフを同時に作らない。
 2. **認証（Clerk）はあえて後ろ（Phase 7）に回す**
-   - Phase 1〜6 は Go 側に 10 行の「固定ダミーユーザー注入ミドルウェア（`user_id = "u_dev"`）」だけ置いて開発する。
+   - Phase 1〜6 は Go 側に 10 行の「固定ダミーユーザー注入ミドルウェア（固定 UUIDv7：`01900000-0000-7000-8000-000000000001`）」だけ置いて開発する。
    - アプリ本体が動いてからミドルウェアを Clerk JWT 検証に差し替えるだけで済むため、序盤で認証設定に詰まらない。
 3. **毎フェーズ「動く状態（`curl` やブラウザで確認できる状態）」で区切る**
    - 1 フェーズが終わるたびにコミットし、自分でコード全体が頭に入っている状態をキープする。
@@ -428,17 +474,18 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 ---
 
 #### Phase 1: DB 作成 ＋ Go の最小 CRUD（ダミーユーザー固定）
-**ゴール**: `btw` なしの「普通の複数ページメモ帳」を支える最小バックエンドを作る。
+**ゴール**: `btw` なしの「普通の複数ページメモ帳」を支える最小バックエンドを `goose` ＋ `sqlc` 土台ごと作る。
 
-- [ ] `migrations/001_init.sql` に `users` / `auth_identities` / `pages` / `memos` / `memo_tags` を作成（[6.1 本番 DB スキーマ](#61-本番-db-スキーマpostgresql)）
-- [ ] Go にダミー認証ミドルウェアを追加（常に `ctx.UserID = "u_dev"` を注入、初回起動時に `u_dev` をシード）
-- [ ] `userId` 束縛リポジトリ（`NewUserRepo(db, userID)`）の土台を作成
-- [ ] 最小 API 4 本を実装：
-  - `GET /api/pages`（フラット一覧：ピン留め・更新順）
-  - `POST /api/pages`（新ページ＋空の `root` メモを 1 トランザクションで作成）
-  - `GET /api/pages/:pageId`（ページ情報＋配下の全メモ取得）
-  - `PATCH /api/memos/:memoId`（本文 `text` 保存＋ページの `updated_at` 更新）
-- **確認（Done）**: `curl` でページ作成 → メモ更新 → 一覧・詳細取得ができ、サーバ再起動してもデータが残る
+- [ ] `goose` ＋ `sqlc` 環境を整備（`mise.toml` に `sqlc` `1.28+` 追加、`backend/sqlc.yaml`、`backend/cmd/migrate`、`backend/internal/db/migrate.go`［`goose.NewProvider` ＋ `stdlib.OpenDBFromPool`］、`Makefile` に `db-migrate` / `sqlc` / テスト DB `btw_memo_test` 分離）
+- [ ] `backend/db/migrations/00001_init.sql` に最小 3 テーブル（`users` / `pages` / `blocks`）を作成し、Docker 内 `pg_dump` で `backend/db/schema.sql` をダンプ（[6.1 本番 DB スキーマ](#61-本番-db-スキーマpostgresql-17--goose--sqlc)）
+- [ ] Go にダミー認証ミドルウェアを追加（常に固定 UUIDv7 `01900000-0000-7000-8000-000000000001` を `ctx.UserID` へ注入、初回起動時に `users` へ冪等シード ※マイグレーション SQL には書かない）
+- [ ] `sqlc` 生成コード（`internal/db/sqlcgen`）を包む `userId` 束縛リポジトリ（`NewUserRepo(pool, userID)`、`withTx` / `withPageWriteTx` 共通ヘルパー付き）を作成
+- [ ] 最小 API を実装（1 ページ `N >= 1` ブロック不変条件・ID 維持の差分同期を遵守）：
+  - `GET /api/pages`（フラット一覧：ピン留め・更新順、先頭ブロックからタイトル導出）
+  - `POST /api/pages`（新ページ＋空の初期ブロック `position = 0` を 1 トランザクションで作成）
+  - `GET /api/pages/:pageId`（ページ情報＋配下の `blocks` 一覧を `position ASC` で取得）
+  - `PUT /api/pages/:pageId/blocks` または `PATCH /api/pages/:pageId/blocks/:blockId`（ブロック本文・並び順の差分保存＋`pages.updated_at` 更新）
+- **確認（Done）**: `curl` でページ作成 → ブロック更新 → 一覧・詳細取得ができ、サーバ再起動してもデータが残る
 
 ---
 
@@ -446,8 +493,8 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 **ゴール**: まず「書きやすい複数ページメモ帳」としてストレスなく書ける状態を作る。
 
 - [ ] API クライアント（TanStack Query 推奨）を用意
-- [ ] 左端に開閉できるフラットなページ一覧（新規作成・切替・1行目をタイトル表示）
-- [ ] メイン領域に素の `<textarea>` 1 枚（デバウンス 400〜500ms で自動保存＋保存状態インジケータ）
+- [ ] 左端に開閉できるフラットなページ一覧（新規作成・切替・先頭ブロック 1 行目をタイトル表示）
+- [ ] メイン領域に自由執筆エディタ（デバウンス 400〜500ms で自動保存＋保存状態インジケータ）
 - **確認（Done）**: 複数ページを行き来しながら普通にメモを書いてリロードしても復元される
 
 ---
@@ -456,17 +503,17 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 **ゴール**: `btw-memo` の核である「親を flush しない 2 ペイン・スライド」を完成させる。
 
 - **Go 側**:
-  - [ ] `POST /api/memos/:memoId/btw`（アンカー情報を受け取り、子 `btw` メモを作成）
-  - [ ] `PATCH /api/memos/:memoId` を拡張（親の本文変更時に子 `btw` のアンカー位置を保存できるようにする）
-  - [ ] `DELETE /api/memos/:memoId`（配下サブツリーごと削除、複合外部キー＋`user_id` 検証）
+  - [ ] `backend/db/migrations/00002_create_btw_links.sql` を追加して `sqlc` 再生成
+  - [ ] `POST /api/pages/:pageId/btw`（親ブロック `parent_block_id` と `anchor_quote` を受け取り、子 `page`＋初期 `block`＋`btw_links` を 1 トランザクションで作成）
+  - [ ] `GET /api/pages` をトップレベルページ（`btw_links.child_page_id` に登場しないページ）絞り込みに拡張、`GET /api/pages/:pageId` に配下 `btw_links` を含める
+  - [ ] `DELETE /api/pages/:pageId`（同一 Tx 内で `pages` を `FOR UPDATE` ロック → 先に `btw_links` を削除 → `pages` を削除し、子 `btw` ページ本体は独立ページとして残す）
 - **フロント側**:
-  - [ ] `<textarea>` ＋ 透明 backdrop によるアンカーハイライト表示（横幅メトリクス不変）
-  - [ ] 親本文編集時の子アンカー自動追従（共通プレフィックス／サフィックス差分補正）
-  - [ ] ドラッグ選択時のフローティング `+ btw` ボタン ＆ `⌘B` / `Ctrl+B` ショートカット
+  - [ ] 分岐元段落ブロックのハイライト／バッジ表示（横幅メトリクス不変）
+  - [ ] ペインヘッダ等の `+ btw` ボタン ＆ `⌘B` / `Ctrl+B` ショートカット
   - [ ] 2 ペイン・スライド（右ペインからさらに `btw` で左へスライド、`Esc` / `Alt+←` / パンくずで戻る）
-  - [ ] 左アンカー ⇄ 右ペイン間の破線 SVG コネクタ
-  - [ ] 右ペイン未選択時の「余白（このメモからの `btw` 一覧）」
-- **確認（Done）**: 元のメモを見失わずに何段でも `btw` を掘って戻れ、親メモ編集後もマーカーが追従する
+  - [ ] 左アンカーブロック ⇄ 右ペイン間の破線 SVG コネクタ
+  - [ ] 右ペイン未選択時の「余白（このページからの `btw` 一覧）」
+- **確認（Done）**: 元のメモを見失わずに何段でも `btw` を掘って戻れ、親ブロック削除時も子 `btw` が壊れない
 
 ---
 
@@ -474,37 +521,37 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 **ゴール**: 異なるページ・異なる `btw` 枝どうしを `#タグ` で横に繋ぐ。
 
 - **Go 側**:
-  - [ ] `PATCH /api/memos/:memoId` のトランザクション内で本文から `#タグ` を抽出し、`memo_tags` を差分同期
+  - [ ] `backend/db/migrations/00003_create_page_tags.sql` を追加して `sqlc` 再生成
+  - [ ] ブロック保存トランザクション内でページ内全ブロック本文から `#タグ` を抽出し、`page_tags` を差分同期（`btw` 作成時に親タグは複製しない）
   - [ ] `GET /api/tags`（ログインユーザーの全ページ横断タグ一覧＋件数）
-  - [ ] `GET /api/tags/:tag/memos`（指定タグを含む全メモ一覧＋所属ページ情報）
+  - [ ] `GET /api/tags/:tag/pages`（指定タグを含む全ページ一覧＋ルート経路情報）
 - **フロント側**:
-  - [ ] backdrop にインライン `#タグ` ハイライトを追加（見出し・URL・句読点の誤爆防止込み）
+  - [ ] インライン `#タグ` ハイライトを追加（見出し・URL・句読点の誤爆防止込み）
   - [ ] `#` 入力中の既存タグ補完バー（`Tab` で補完、`Enter` は奪わない）
-  - [ ] 右ペインの 3 つ目の状態「`#タグ` 関連メモ一覧」を追加（左ペインを消さずに別ページの `btw` へホップ）
-  - [ ] メモ下部トレイ（現在メモの `#タグ` ＆ 子 `btw` チップ）
+  - [ ] 右ペインの 3 つ目の状態「`#タグ` 関連ページ一覧」を追加（左ペインを消さずに別ページの `btw` へホップ）
+  - [ ] メモ下部トレイ（現在ページの `#タグ` ＆ 子 `btw` チップ）
 - **確認（Done）**: ページ A とページ B の `btw` に同じ `#タグ` を書き、右ペイン経由で行き来できる
 
 ---
 
-#### Phase 5: `root` 再定義（`btw` の独立ページ化）
-**ゴール**: 育った `btw` を配下ごと新しいページへ昇格できるようにする。
+#### Phase 5: 独立ページ化（clone 方式）
+**ゴール**: 育った `btw` や任意のブロック群を、元の文脈を壊さず新しい独立ページとして切り出せるようにする。
 
 - **Go 側**:
-  - [ ] `POST /api/memos/:memoId/promote` をトランザクションで実装：
-    1. 対象メモと全子孫を再帰 CTE で取得（`user_id` 一致確認）
-    2. 新規 `pages` レコード作成（`root_memo_id = 対象ID`、`origin_page_id` / `origin_quote` 記録）
-    3. 対象メモの `parent_id` / `anchor_*` を `NULL` に更新
-    4. 対象および全子孫メモの `page_id` を新ページ ID に一括更新
+  - [ ] `POST /api/pages/:pageId/clone`（任意で `block_ids` 指定可）を 1 トランザクションで実装：
+    1. 対象ページ／ブロック群の `user_id` 所有権を検証し、`position ASC` で取得
+    2. 新規トップレベル `pages` レコードを作成
+    3. 対象 `blocks` を新 `block_id`・`position = 0..N-1` で複製し、`page_tags` を同期
 - **フロント側**:
   - [ ] 右ペインの `btw` ヘッダに「独立ページにする」ボタンを追加し、実行後に新ページへ遷移
-- **確認（Done）**: 2 階層目の `btw` を独立ページ化し、配下の子 `btw` も壊れず新ページに移っている
+- **確認（Done）**: 2 階層目の `btw` を独立ページ化しても元の `btw` 枝が維持され、新しい独立ページがサイドバーに表示される
 
 ---
 
 #### Phase 6: グラフ可視化モード（`⌘G`）
-**ゴール**: 1 ページ内の思考の分岐を Git 路線図として俯瞰・ジャンプできるようにする。
+**ゴール**: 1 つのトップレベルページ配下の思考の分岐を Git 路線図として俯瞰・ジャンプできるようにする。
 
-- **Go 側**: 追加 API 不要（Phase 1 の `GET /api/pages/:pageId` のデータで完結）
+- **Go 側**: ルート配下サブツリー取得（PostgreSQL 14+ の `CYCLE` 句付き再帰 CTE で `pages` / `btw_links` / `page_tags` を取得する API、または `GET /api/pages/:pageId/tree`）
 - **フロント側**:
   - [ ] 構造順（Tree：`lane = depth`）⇔ 時系列順（Timeline）切替
   - [ ] SVG 路線図・ホバー時のルート系譜ハイライト・クリックで書くモードへジャンプ
@@ -522,6 +569,7 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
   - [ ] `@clerk/tanstack-react-start` を導入（サインイン UI・`<UserButton />`・ログアウト時の Query キャッシュ＆ローカルキャッシュ全消去）
   - [ ] Go API へのリクエストヘッダに Clerk の Bearer トークンを自動付与
 - **Go 側**:
+  - [ ] `backend/db/migrations/00004_create_auth_identities.sql` を追加して `sqlc` 再生成
   - [ ] Phase 1 のダミーミドルウェアを `clerk-sdk-go/v2` の JWT 検証ミドルウェアに差し替え
   - [ ] `clerk_user_id` から `auth_identities` を引き、未登録なら `users`＋`auth_identities` を作成する **JIT プロビジョニング** を実装
   - [ ] `POST /api/webhooks/clerk`（Svix 署名検証＋`user.deleted` で `DELETE FROM users`）を実装
@@ -535,7 +583,7 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 - [ ] `infra/` に Terraform を構成（State は R2 / GCS 等にリモート保存）
   - Cloudflare（DNS・TanStack Start の Pages / Workers）
   - GCP（Artifact Registry・Cloud Run［最小インスタンス 0］・Secret Manager）
-  - Neon（PostgreSQL プロジェクト・ブランチ・接続文字列管理）
+  - Neon（PostgreSQL プロジェクト・ブランチ・Pooled `DATABASE_URL` / Direct `DIRECT_DATABASE_URL`・アプリ実行用 `NOSUPERUSER NOBYPASSRLS` ロール管理）
 - [ ] `backend/Dockerfile` のマルチステージビルド化（軽量 Go バイナリイメージ）
 - [ ] Clerk の本番キー／Webhook Secret を Secret Manager 経由で Cloud Run へ注入
 - [ ] 仕上げ機能（任意）：ページのピン留め（`PATCH /api/pages/:pageId`）、Markdown エクスポート、PostgreSQL RLS ポリシーの有効化
@@ -544,7 +592,7 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 ---
 
 ### 8.3 AI と一緒に進めるときのコツ
-- 一度に「全部作って」と頼まず、**「今日は Phase 1 だけ」「まずは `migrations/001_init.sql` と `GET/POST /api/pages` だけ」** のように 1 フェーズ（または半フェーズ）単位で進める。
+- 一度に「全部作って」と頼まず、**「今日は Phase 1 だけ」「まずは `00001_init.sql` と `GET/POST /api/pages` だけ」** のように 1 フェーズ（または半フェーズ）単位で進める。
 - 各フェーズの終わりに **「変更したファイルとデータの流れを 5 行で説明して」** と確認しながら進めると、コードの全体像を見失わずに気持ちよく完走できる。
 
 ---
