@@ -251,6 +251,19 @@ func toBlockSyncInputs(items []apigen.SyncBlockRequestItem) ([]repo.BlockSyncInp
 	return inputs, nil
 }
 
+func mapBtwLinkResponse(link repo.BtwLink) apigen.BtwLink {
+	return apigen.BtwLink{
+		ID:             link.ID,
+		ParentPageID:   link.ParentPageID,
+		ParentBlockID:  link.ParentBlockID,
+		ChildPageID:    link.ChildPageID,
+		ChildTitleLine: link.ChildTitleLine,
+		ChildBtwCount:  link.ChildBtwCount,
+		AnchorQuote:    link.AnchorQuote,
+		CreatedAt:      link.CreatedAt.UTC(),
+	}
+}
+
 func mapPageDetailResponse(detail repo.PageDetail) apigen.PageDetail {
 	blocks := make([]apigen.Block, 0, len(detail.Blocks))
 	for _, b := range detail.Blocks {
@@ -263,14 +276,27 @@ func mapPageDetailResponse(detail repo.PageDetail) apigen.PageDetail {
 		})
 	}
 
+	btwLinks := make([]apigen.BtwLink, 0, len(detail.BtwLinks))
+	for _, l := range detail.BtwLinks {
+		btwLinks = append(btwLinks, mapBtwLinkResponse(l))
+	}
+
+	ancestors := make([]apigen.PageAncestor, 0, len(detail.Ancestors))
+	for _, a := range detail.Ancestors {
+		ancestors = append(ancestors, apigen.PageAncestor{
+			ID:        a.ID,
+			TitleLine: a.TitleLine,
+		})
+	}
+
 	return apigen.PageDetail{
 		ID:        detail.ID,
 		Pinned:    detail.Pinned,
 		CreatedAt: detail.CreatedAt.UTC(),
 		UpdatedAt: detail.UpdatedAt.UTC(),
 		Blocks:    blocks,
-		BtwLinks:  []apigen.BtwLink{},
-		Ancestors: []apigen.PageAncestor{},
+		BtwLinks:  btwLinks,
+		Ancestors: ancestors,
 	}
 }
 
