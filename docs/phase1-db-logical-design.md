@@ -31,7 +31,7 @@ erDiagram
     USERS ||--o{ BTW_LINKS : "owns"
     USERS ||--o{ PAGE_TAGS : "owns"
 
-    PAGES ||--o{ BLOCKS : "contains (ordered)"
+    PAGES ||--|{ BLOCKS : "contains (ordered, N >= 1)"
     PAGES ||--o{ PAGE_TAGS : "indexed by"
 
     PAGES ||--o{ BTW_LINKS : "parent_page"
@@ -77,7 +77,6 @@ erDiagram
         id parent_block_id fk "分岐元の親ブロック (NULL可)"
         id child_page_id fk "分岐先の btw ページ (UNIQUE)"
         text anchor_quote "分岐時点のテキスト抜粋"
-        int color_index "識別色 (要否検討可)"
         timestamp created_at
     }
 
@@ -118,7 +117,7 @@ erDiagram
   - `created_at`, `updated_at`
 - **補足**: 独立ページ化のためにブロックを複製（clone）する場合は、新しい `block_id` を採番して複製先 `page_id` に作成する。
 
-### 3.5 `btw_links`（仮称：`btw` 分岐リンクの中間エンティティ）
+### 3.5 `btw_links`（`btw` 分岐リンクの中間エンティティ）
 - **責務**: 「どの親ページの、どのブロックから、どの `btw` ページが分岐しているか」というエッジ関係だけを表す。
 - **主要属性**:
   - `id`（または `(user_id, child_page_id)` の複合キー）

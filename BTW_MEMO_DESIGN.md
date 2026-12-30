@@ -309,7 +309,7 @@ CREATE TABLE page_tags (
         CHECK (
             length(tag) > 0
             AND tag = btrim(tag)
-            AND tag !~ '[[:space:]]'
+            AND tag !~ E'[[:space:]\u3000]'
             AND left(tag, 1) <> '#'
         ),
     CONSTRAINT fk_page_tags_page
@@ -348,7 +348,7 @@ CREATE INDEX idx_auth_identities_user_id ON auth_identities (user_id);
 
 ### 6.3 （参考）プロトタイプ時のクライアント状態モデル
 
-プロトタイプで検証した 1 ページ分のフロントエンド状態構造（`window.sessionStorage` キー `btw_memo_state_v2`）。UI 状態やアンカー表現の参照用：
+プロトタイプで検証した 1 ページ分のフロントエンド状態構造（`window.sessionStorage` キー `btw_memo_state_v2`）。UI 状態表現の参考用であり、**実装のデータモデルは [§6.1 本番 DB スキーマ](#61-本番-db-スキーマpostgresql-17--goose--sqlc)（`pages` / `blocks` / `btw_links` / `TIMESTAMPTZ`）を正とする**（`memos`・`anchorStart`・`anchorEnd` は旧案）：
 
 ```json
 {
@@ -431,7 +431,7 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 | 操作 | 起きうる事故 | 防ぎ方 |
 | :--- | :--- | :--- |
 | **`btw` 新規作成** | 他人の `page_id` / `block_id` を親に指定 | 複合外部キー `(user_id, parent_page_id)` / `(user_id, parent_page_id, parent_block_id)` ＋ `WHERE user_id = $1` で拒否 |
-| **ブロック保存＋位置正規化＋タグ同期** | 全削除＋再挿入による全 `btw` アンカー消失／デッドロック／0 ブロック化／`position` 不整合 | `withPageWriteTx` で親 `pages` を先にロックし、`N >= 1`・`position = 0..N-1` を検証した上で **既存 `block.id` を維持する差分同期**（`SET CONSTRAINTS ... DEFERRED` 併用）と `page_tags` 差し替えを 1 トランザクションで実行 |
+| **ブロック保存＋位置正規化＋タグ同期** | 全削除＋再挿入による全 `btw` アンカー消失／未知 ID 混入による存在オラクル／デッドロック／0 ブロック化／`position` 不整合 | `withPageWriteTx` で親 `pages` を先にロックし、`N >= 1`・`position = 0..N-1`・未知の非 `null` ID 拒否・新規ブロックの Go 側 UUIDv7 採番を検証した上で **既存 `block.id` を維持する差分同期**（`SET CONSTRAINTS ... DEFERRED` 併用）と `page_tags` 差し替えを 1 トランザクションで実行 |
 | **親ブロック削除** | 配下の `btw` ページが巻き添え削除／孤児化する | `ON DELETE SET NULL (parent_block_id)` でアンカー列だけ `NULL` 化し、`parent_page_id` と `anchor_quote` を維持 |
 | **独立ページ化（clone）** | 途中失敗で一部ブロックだけ複製される／他人のブロックを複製する | `WHERE user_id = $1` 検証の上で新 `pages` 作成＋対象 `blocks` 複製＋`page_tags` 同期を 1 トランザクションで実行 |
 | **`#タグ` 補完・関連ページ取得** | 他ユーザーのタグ名や件数が補完候補に漏れる | `page_tags` を必ず `WHERE user_id = $1` で絞る |
@@ -466,9 +466,9 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 #### Phase 0: 骨格と疎通確認（最小の Hello World）
 **ゴール**: `make dev` 一発で Postgres ＋ Go ＋ TanStack Start が立ち上がり、画面から API を 1 本叩ける状態を作る。
 
-- [ ] `compose.yaml`（ローカル PostgreSQL）と `Makefile`（`make dev`）を用意
-- [ ] `backend/` に Go プロジェクトを作成し、`GET /api/health`（`{"ok": true}`）を実装
-- [ ] `frontend/` に TanStack Start プロジェクトを作成し、開発用プロキシ（または CORS）で `/api/health` を呼んで表示
+- [x] `compose.yaml`（ローカル PostgreSQL）と `Makefile`（`make dev`）を用意
+- [x] `backend/` に Go プロジェクトを作成し、`GET /api/health`（`{"ok": true}`）を実装
+- [x] `frontend/` に TanStack Start プロジェクトを作成し、開発用プロキシ（または CORS）で `/api/health` を呼んで表示
 - **確認（Done）**: `make dev` で起動し、ブラウザに Go サーバからのレスポンスが表示される
 
 ---
@@ -476,15 +476,15 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 #### Phase 1: DB 作成 ＋ Go の最小 CRUD（ダミーユーザー固定）
 **ゴール**: `btw` なしの「普通の複数ページメモ帳」を支える最小バックエンドを `goose` ＋ `sqlc` 土台ごと作る。
 
-- [ ] `goose` ＋ `sqlc` 環境を整備（`mise.toml` に `sqlc` `1.28+` 追加、`backend/sqlc.yaml`、`backend/cmd/migrate`、`backend/internal/db/migrate.go`［`goose.NewProvider` ＋ `stdlib.OpenDBFromPool`］、`Makefile` に `db-migrate` / `sqlc` / テスト DB `btw_memo_test` 分離）
-- [ ] `backend/db/migrations/00001_init.sql` に最小 3 テーブル（`users` / `pages` / `blocks`）を作成し、Docker 内 `pg_dump` で `backend/db/schema.sql` をダンプ（[6.1 本番 DB スキーマ](#61-本番-db-スキーマpostgresql-17--goose--sqlc)）
+- [ ] `goose` ＋ `sqlc` 環境を整備（`mise.toml` に `sqlc` `1.28+` 追加、`backend/sqlc.yaml`、`backend/cmd/migrate`［`DIRECT_DATABASE_URL` 優先・未設定時 `DATABASE_URL` フォールバック］、`backend/internal/db/migrate.go`［`goose.NewProvider` ＋ `stdlib.OpenDBFromPool`］、`Makefile` に `db-migrate` / `sqlc` / テスト DB `btw_memo_test` 冪等作成＆分離）
+- [ ] `backend/db/migrations/00001_init.sql` に最小 3 テーブル（`users` / `pages` / `blocks`）を作成し、Docker 内 `pg_dump`（`\restrict` 除外＋一時ファイル経由置換）で `backend/db/schema.sql` をダンプ（[6.1 本番 DB スキーマ](#61-本番-db-スキーマpostgresql-17--goose--sqlc)）
 - [ ] Go にダミー認証ミドルウェアを追加（常に固定 UUIDv7 `01900000-0000-7000-8000-000000000001` を `ctx.UserID` へ注入、初回起動時に `users` へ冪等シード ※マイグレーション SQL には書かない）
 - [ ] `sqlc` 生成コード（`internal/db/sqlcgen`）を包む `userId` 束縛リポジトリ（`NewUserRepo(pool, userID)`、`withTx` / `withPageWriteTx` 共通ヘルパー付き）を作成
-- [ ] 最小 API を実装（1 ページ `N >= 1` ブロック不変条件・ID 維持の差分同期を遵守）：
-  - `GET /api/pages`（フラット一覧：ピン留め・更新順、先頭ブロックからタイトル導出）
+- [ ] 最小 API 4 本を実装（1 ページ `N >= 1` ブロック不変条件・新規ブロック Go 側 UUIDv7 採番・未知 ID 拒否・ID 維持の差分同期を遵守）：
+  - `GET /api/pages`（フラット一覧：ピン留め・更新順、先頭ブロックの先頭行からタイトル導出）
   - `POST /api/pages`（新ページ＋空の初期ブロック `position = 0` を 1 トランザクションで作成）
   - `GET /api/pages/:pageId`（ページ情報＋配下の `blocks` 一覧を `position ASC` で取得）
-  - `PUT /api/pages/:pageId/blocks` または `PATCH /api/pages/:pageId/blocks/:blockId`（ブロック本文・並び順の差分保存＋`pages.updated_at` 更新）
+  - `PUT /api/pages/:pageId/blocks`（ページ内ブロック本文・並び順の差分保存＋`pages.updated_at` 更新）
 - **確認（Done）**: `curl` でページ作成 → ブロック更新 → 一覧・詳細取得ができ、サーバ再起動してもデータが残る
 
 ---
