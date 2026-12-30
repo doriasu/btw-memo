@@ -4,17 +4,8 @@ import {
 	useQuery,
 	useQueryClient,
 } from '@tanstack/react-query';
-import type {
-	PageDetail,
-	PageSummary,
-	SyncBlockRequestItem,
-} from '#/lib/api/client';
-import {
-	createPage,
-	getPage,
-	listPages,
-	syncPageBlocks,
-} from '#/lib/api/pages';
+import type { PageDetail, PageSummary } from '#/lib/api/client';
+import { createPage, getPage, listPages } from '#/lib/api/pages';
 import { deriveTitleLine } from '#/lib/blocks';
 
 export const pageKeys = {
@@ -52,10 +43,9 @@ export function upsertPageSummaryInCache(
 		if (!prev) {
 			return [summary];
 		}
-		const next = prev.filter((item) => item.id !== summary.id);
-		next.push(summary);
-		next.sort(comparePageSummaries);
-		return next;
+		return [...prev.filter((item) => item.id !== summary.id), summary].sort(
+			comparePageSummaries,
+		);
 	});
 }
 
@@ -78,23 +68,6 @@ export function useCreatePageMutation() {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: () => createPage(),
-		onSuccess(detail) {
-			queryClient.setQueryData<PageDetail>(pageKeys.detail(detail.id), detail);
-			upsertPageSummaryInCache(queryClient, pageDetailToSummary(detail));
-		},
-	});
-}
-
-export function useSyncPageBlocksMutation() {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: ({
-			pageId,
-			blocks,
-		}: {
-			pageId: string;
-			blocks: SyncBlockRequestItem[];
-		}) => syncPageBlocks(pageId, blocks),
 		onSuccess(detail) {
 			queryClient.setQueryData<PageDetail>(pageKeys.detail(detail.id), detail);
 			upsertPageSummaryInCache(queryClient, pageDetailToSummary(detail));
