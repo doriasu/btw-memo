@@ -183,6 +183,24 @@ func TestPagesAPI_ValidationAndErrorHandling(t *testing.T) {
 		})
 	}
 
+	t.Run("page detail serializes btw_links and ancestors as non-null JSON arrays", func(t *testing.T) {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/pages/"+validID, nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d (body=%s)", rec.Code, http.StatusOK, rec.Body.String())
+		}
+
+		var raw map[string]json.RawMessage
+		decodeBody(t, rec, &raw)
+		for _, field := range []string{"blocks", "btw_links", "ancestors"} {
+			if got := string(raw[field]); got != "[]" {
+				t.Fatalf("%s = %q, want \"[]\"", field, got)
+			}
+		}
+	})
+
 	t.Run("internal errors do not leak DB error details", func(t *testing.T) {
 		errMux := handler.NewMux(handler.MuxConfig{
 			Pinger:         stubPinger{},

@@ -269,6 +269,8 @@ func mapPageDetailResponse(detail repo.PageDetail) apigen.PageDetail {
 		CreatedAt: detail.CreatedAt.UTC(),
 		UpdatedAt: detail.UpdatedAt.UTC(),
 		Blocks:    blocks,
+		BtwLinks:  []apigen.BtwLink{},
+		Ancestors: []apigen.PageAncestor{},
 	}
 }
 

@@ -10,7 +10,11 @@ export type ErrorResponse = components['schemas']['ErrorResponse'];
 export type PageSummary = components['schemas']['PageSummary'];
 export type ListPagesResponse = components['schemas']['ListPagesResponse'];
 export type Block = components['schemas']['Block'];
+export type BtwLink = components['schemas']['BtwLink'];
+export type PageAncestor = components['schemas']['PageAncestor'];
 export type PageDetail = components['schemas']['PageDetail'];
+export type CreateBtwRequest = components['schemas']['CreateBtwRequest'];
+export type CreateBtwResponse = components['schemas']['CreateBtwResponse'];
 export type SyncBlockRequestItem =
 	components['schemas']['SyncBlockRequestItem'];
 export type SyncBlocksRequest = components['schemas']['SyncBlocksRequest'];

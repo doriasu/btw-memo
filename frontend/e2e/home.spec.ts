@@ -14,6 +14,8 @@ interface MockPage {
 	created_at: string;
 	updated_at: string;
 	blocks: MockBlock[];
+	btw_links: unknown[];
+	ancestors: unknown[];
 }
 
 class InMemoryPagesAPI {
@@ -52,6 +54,8 @@ class InMemoryPagesAPI {
 				created_at: now,
 				updated_at: now,
 			})),
+			btw_links: [],
+			ancestors: [],
 		};
 		this.pages.set(id, page);
 		return page;

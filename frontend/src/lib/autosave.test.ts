@@ -19,6 +19,8 @@ function makeDetail(
 			created_at: now,
 			updated_at: now,
 		})),
+		btw_links: [],
+		ancestors: [],
 	};
 }
 

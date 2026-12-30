@@ -18,6 +18,40 @@ type Block struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// BtwLink defines model for BtwLink.
+type BtwLink struct {
+	// AnchorQuote Snapshot of the anchor text captured when the btw branch was created
+	AnchorQuote string `json:"anchor_quote"`
+
+	// ChildBtwCount Number of direct child btw links under child_page_id
+	ChildBtwCount int32     `json:"child_btw_count"`
+	ChildPageID   uuid.UUID `json:"child_page_id"`
+
+	// ChildTitleLine First line of the child btw page's first block
+	ChildTitleLine string    `json:"child_title_line"`
+	CreatedAt      time.Time `json:"created_at"`
+	ID             uuid.UUID `json:"id"`
+
+	// ParentBlockID Anchor block UUID on parent page, or null if the parent block was deleted
+	ParentBlockID *uuid.UUID `json:"parent_block_id"`
+	ParentPageID  uuid.UUID  `json:"parent_page_id"`
+}
+
+// CreateBtwRequest defines model for CreateBtwRequest.
+type CreateBtwRequest struct {
+	// AnchorQuote Anchor quote text snapshot (may be empty if branching from an empty line)
+	AnchorQuote string `json:"anchor_quote"`
+
+	// ParentBlockID Anchor block UUID belonging to the parent page
+	ParentBlockID string `json:"parent_block_id"`
+}
+
+// CreateBtwResponse defines model for CreateBtwResponse.
+type CreateBtwResponse struct {
+	BtwLink   BtwLink    `json:"btw_link"`
+	ChildPage PageDetail `json:"child_page"`
+}
+
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
 	Error string `json:"error"`
@@ -33,9 +67,20 @@ type ListPagesResponse struct {
 	Pages []PageSummary `json:"pages"`
 }
 
+// PageAncestor defines model for PageAncestor.
+type PageAncestor struct {
+	ID        uuid.UUID `json:"id"`
+	TitleLine string    `json:"title_line"`
+}
+
 // PageDetail defines model for PageDetail.
 type PageDetail struct {
-	Blocks    []Block   `json:"blocks"`
+	// Ancestors Ancestor pages ordered from top-level root to immediate parent (empty for top-level pages)
+	Ancestors []PageAncestor `json:"ancestors"`
+	Blocks    []Block        `json:"blocks"`
+
+	// BtwLinks Direct child btw links branching from this page, ordered by created_at ASC, id ASC
+	BtwLinks  []BtwLink `json:"btw_links"`
 	CreatedAt time.Time `json:"created_at"`
 	ID        uuid.UUID `json:"id"`
 	Pinned    bool      `json:"pinned"`
@@ -86,3 +131,6 @@ type Unauthorized = ErrorResponse
 
 // SyncPageBlocksJSONRequestBody defines body for SyncPageBlocks for application/json ContentType.
 type SyncPageBlocksJSONRequestBody = SyncBlocksRequest
+
+// CreateBtwJSONRequestBody defines body for CreateBtw for application/json ContentType.
+type CreateBtwJSONRequestBody = CreateBtwRequest
