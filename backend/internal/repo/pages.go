@@ -286,6 +286,46 @@ func (r *UserRepo) SyncPageBlocks(
 	return detail, nil
 }
 
+// DeletePage locks the target page FOR UPDATE, detaches incoming/outgoing btw_links,
+// and deletes the page in one transaction. Any child btw pages remain intact as top-level pages.
+// Returns ErrNotFound when the page does not exist or belongs to another user.
+func (r *UserRepo) DeletePage(ctx context.Context, pageID uuid.UUID) error {
+	if pageID == uuid.Nil {
+		return fmt.Errorf("%w: page id must not be nil UUID", ErrInvalidInput)
+	}
+
+	return r.withTx(ctx, false, func(_ pgx.Tx, q *sqlcgen.Queries) error {
+		if _, err := q.LockPageForDelete(ctx, sqlcgen.LockPageForDeleteParams{
+			UserID: r.userID,
+			ID:     pageID,
+		}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("lock page for delete: %w", err)
+		}
+
+		if err := q.DeleteBtwLinksByPage(ctx, sqlcgen.DeleteBtwLinksByPageParams{
+			UserID: r.userID,
+			PageID: pageID,
+		}); err != nil {
+			return fmt.Errorf("delete btw links for page: %w", err)
+		}
+
+		deleted, err := q.DeletePage(ctx, sqlcgen.DeletePageParams{
+			UserID: r.userID,
+			ID:     pageID,
+		})
+		if err != nil {
+			return fmt.Errorf("delete page: %w", err)
+		}
+		if deleted == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
+
 func validateBlockSyncInputs(inputs []BlockSyncInput) (map[uuid.UUID]struct{}, error) {
 	n := len(inputs)
 	if n == 0 {
