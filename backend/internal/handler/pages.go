@@ -25,6 +25,8 @@ type PageStore interface {
 	CreatePage(ctx context.Context) (repo.PageDetail, error)
 	GetPage(ctx context.Context, pageID uuid.UUID) (repo.PageDetail, error)
 	SyncPageBlocks(ctx context.Context, pageID uuid.UUID, inputs []repo.BlockSyncInput) (repo.PageDetail, error)
+	CreateBtw(ctx context.Context, parentPageID, parentBlockID uuid.UUID, anchorQuote string) (repo.CreateBtwResult, error)
+	DeletePage(ctx context.Context, pageID uuid.UUID) error
 }
 
 // PageStoreFactory binds a PageStore to a verified user ID.
@@ -53,6 +55,8 @@ func registerPageRoutes(mux *http.ServeMux, factory PageStoreFactory, authMiddle
 	mux.Handle("GET /api/pages", wrap(h.listPages))
 	mux.Handle("POST /api/pages", wrap(h.createPage))
 	mux.Handle("GET /api/pages/{pageId}", wrap(h.getPage))
+	mux.Handle("DELETE /api/pages/{pageId}", wrap(h.deletePage))
+	mux.Handle("POST /api/pages/{pageId}/btw", wrap(h.createBtw))
 	mux.Handle("PUT /api/pages/{pageId}/blocks", wrap(h.syncPageBlocks))
 }
 
@@ -191,6 +195,85 @@ func (h *pageHandler) syncPageBlocks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, mapPageDetailResponse(detail))
 }
 
+func (h *pageHandler) deletePage(w http.ResponseWriter, r *http.Request) {
+	store, ok := h.storeForRequest(w, r)
+	if !ok {
+		return
+	}
+
+	pageID, err := parseUUIDParam(r.PathValue("pageId"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: "invalid pageId"})
+		return
+	}
+
+	if err := store.DeletePage(r.Context(), pageID); err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, apigen.ErrorResponse{Error: "page not found"})
+			return
+		}
+		if errors.Is(err, repo.ErrInvalidInput) {
+			writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: "invalid pageId"})
+			return
+		}
+		slog.ErrorContext(r.Context(), "delete page failed", "page_id", pageID, "err", err)
+		writeJSON(w, http.StatusInternalServerError, apigen.ErrorResponse{Error: "internal server error"})
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *pageHandler) createBtw(w http.ResponseWriter, r *http.Request) {
+	store, ok := h.storeForRequest(w, r)
+	if !ok {
+		return
+	}
+
+	parentPageID, err := parseUUIDParam(r.PathValue("pageId"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: "invalid pageId"})
+		return
+	}
+
+	var req apigen.CreateBtwRequest
+	if err := decodeStrictJSON(w, r, &req); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, apigen.ErrorResponse{Error: "request body too large"})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: err.Error()})
+		return
+	}
+
+	parentBlockID, err := parseUUIDParam(req.ParentBlockID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: "invalid parent_block_id"})
+		return
+	}
+
+	res, err := store.CreateBtw(r.Context(), parentPageID, parentBlockID, req.AnchorQuote)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, apigen.ErrorResponse{Error: "parent page or block not found"})
+			return
+		}
+		if errors.Is(err, repo.ErrInvalidInput) {
+			writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: "invalid btw payload"})
+			return
+		}
+		slog.ErrorContext(r.Context(), "create btw failed", "parent_page_id", parentPageID, "err", err)
+		writeJSON(w, http.StatusInternalServerError, apigen.ErrorResponse{Error: "internal server error"})
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, apigen.CreateBtwResponse{
+		BtwLink:   mapBtwLinkResponse(res.BtwLink),
+		ChildPage: mapPageDetailResponse(res.ChildPage),
+	})
+}
+
 func parseUUIDParam(raw string) (uuid.UUID, error) {
 	id, err := uuid.Parse(raw)
 	if err != nil || id == uuid.Nil {
@@ -251,6 +334,19 @@ func toBlockSyncInputs(items []apigen.SyncBlockRequestItem) ([]repo.BlockSyncInp
 	return inputs, nil
 }
 
+func mapBtwLinkResponse(link repo.BtwLink) apigen.BtwLink {
+	return apigen.BtwLink{
+		ID:             link.ID,
+		ParentPageID:   link.ParentPageID,
+		ParentBlockID:  link.ParentBlockID,
+		ChildPageID:    link.ChildPageID,
+		ChildTitleLine: link.ChildTitleLine,
+		ChildBtwCount:  link.ChildBtwCount,
+		AnchorQuote:    link.AnchorQuote,
+		CreatedAt:      link.CreatedAt.UTC(),
+	}
+}
+
 func mapPageDetailResponse(detail repo.PageDetail) apigen.PageDetail {
 	blocks := make([]apigen.Block, 0, len(detail.Blocks))
 	for _, b := range detail.Blocks {
@@ -263,14 +359,27 @@ func mapPageDetailResponse(detail repo.PageDetail) apigen.PageDetail {
 		})
 	}
 
+	btwLinks := make([]apigen.BtwLink, 0, len(detail.BtwLinks))
+	for _, l := range detail.BtwLinks {
+		btwLinks = append(btwLinks, mapBtwLinkResponse(l))
+	}
+
+	ancestors := make([]apigen.PageAncestor, 0, len(detail.Ancestors))
+	for _, a := range detail.Ancestors {
+		ancestors = append(ancestors, apigen.PageAncestor{
+			ID:        a.ID,
+			TitleLine: a.TitleLine,
+		})
+	}
+
 	return apigen.PageDetail{
 		ID:        detail.ID,
 		Pinned:    detail.Pinned,
 		CreatedAt: detail.CreatedAt.UTC(),
 		UpdatedAt: detail.UpdatedAt.UTC(),
 		Blocks:    blocks,
-		BtwLinks:  []apigen.BtwLink{},
-		Ancestors: []apigen.PageAncestor{},
+		BtwLinks:  btwLinks,
+		Ancestors: ancestors,
 	}
 }
 

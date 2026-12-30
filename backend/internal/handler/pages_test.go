@@ -21,10 +21,12 @@ import (
 )
 
 type stubPageStore struct {
-	listErr   error
-	createErr error
-	getErr    error
-	syncErr   error
+	listErr      error
+	createErr    error
+	getErr       error
+	syncErr      error
+	createBtwErr error
+	deleteErr    error
 }
 
 func (s *stubPageStore) ListPages(context.Context) ([]repo.PageSummary, error) {
@@ -55,6 +57,17 @@ func (s *stubPageStore) SyncPageBlocks(context.Context, uuid.UUID, []repo.BlockS
 	return repo.PageDetail{}, nil
 }
 
+func (s *stubPageStore) CreateBtw(context.Context, uuid.UUID, uuid.UUID, string) (repo.CreateBtwResult, error) {
+	if s.createBtwErr != nil {
+		return repo.CreateBtwResult{}, s.createBtwErr
+	}
+	return repo.CreateBtwResult{}, nil
+}
+
+func (s *stubPageStore) DeletePage(context.Context, uuid.UUID) error {
+	return s.deleteErr
+}
+
 func stubFactory(store handler.PageStore) handler.PageStoreFactory {
 	return func(uuid.UUID) (handler.PageStore, error) {
 		return store, nil
@@ -76,6 +89,8 @@ func TestPagesAPI_FailClosedWithoutAuth(t *testing.T) {
 		{http.MethodGet, "/api/pages", ""},
 		{http.MethodPost, "/api/pages", ""},
 		{http.MethodGet, "/api/pages/" + validID, ""},
+		{http.MethodDelete, "/api/pages/" + validID, ""},
+		{http.MethodPost, "/api/pages/" + validID + "/btw", `{"parent_block_id":"` + validID + `","anchor_quote":"q"}`},
 		{http.MethodPut, "/api/pages/" + validID + "/blocks", `{"blocks":[{"text":"x"}]}`},
 	}
 
