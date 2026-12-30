@@ -89,6 +89,8 @@ func TestPagesAPI_FailClosedWithoutAuth(t *testing.T) {
 		{http.MethodGet, "/api/pages", ""},
 		{http.MethodPost, "/api/pages", ""},
 		{http.MethodGet, "/api/pages/" + validID, ""},
+		{http.MethodDelete, "/api/pages/" + validID, ""},
+		{http.MethodPost, "/api/pages/" + validID + "/btw", `{"parent_block_id":"` + validID + `","anchor_quote":"q"}`},
 		{http.MethodPut, "/api/pages/" + validID + "/blocks", `{"blocks":[{"text":"x"}]}`},
 	}
 
