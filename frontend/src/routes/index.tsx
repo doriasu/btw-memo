@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
+import { apiClient } from '#/lib/api/client';
 
 export const Route = createFileRoute('/')({ component: Home });
 
@@ -8,31 +9,21 @@ type HealthState =
 	| { status: 'ok'; ok: boolean }
 	| { status: 'error'; message: string };
 
-function isHealthResponse(value: unknown): value is { ok: boolean } {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		'ok' in value &&
-		typeof (value as { ok: unknown }).ok === 'boolean'
-	);
-}
-
 function Home() {
 	const [health, setHealth] = useState<HealthState>({ status: 'loading' });
 
 	const checkHealth = useCallback(async (signal?: AbortSignal) => {
 		setHealth({ status: 'loading' });
 		try {
-			const res = await fetch('/api/health', { signal });
-			const data: unknown = await res.json().catch(() => null);
-			if (!res.ok) {
+			const { data, response } = await apiClient.GET('/api/health', { signal });
+			if (!response.ok) {
 				setHealth({
 					status: 'error',
-					message: `HTTP ${res.status}`,
+					message: `HTTP ${response.status}`,
 				});
 				return;
 			}
-			if (!isHealthResponse(data)) {
+			if (typeof data?.ok !== 'boolean') {
 				setHealth({
 					status: 'error',
 					message: '予期しないレスポンス形式です',
