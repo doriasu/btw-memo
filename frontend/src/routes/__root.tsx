@@ -1,6 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createRootRoute, HeadContent, Scripts } from '@tanstack/react-router';
+import {
+	createRootRoute,
+	HeadContent,
+	Outlet,
+	Scripts,
+} from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
+import { AppShell } from '#/components/AppShell';
 import { createQueryClient } from '#/lib/query/client';
 
 import appCss from '../styles.css?url';
@@ -27,7 +33,16 @@ export const Route = createRootRoute({
 		],
 	}),
 	shellComponent: RootDocument,
+	component: RootLayout,
 });
+
+function RootLayout() {
+	return (
+		<AppShell>
+			<Outlet />
+		</AppShell>
+	);
+}
 
 function RootDocument({ children }: { children: ReactNode }) {
 	const [queryClient] = useState(() => createQueryClient());
@@ -37,7 +52,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 			<head>
 				<HeadContent />
 			</head>
-			<body className="min-h-dvh bg-white text-neutral-900 antialiased">
+			<body className="h-dvh overflow-hidden bg-white text-neutral-900 antialiased">
 				<QueryClientProvider client={queryClient}>
 					{children}
 				</QueryClientProvider>
