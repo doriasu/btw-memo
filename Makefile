@@ -78,7 +78,7 @@ test-db: db-up
 			docker compose exec -T postgres psql -U btw -d btw_memo -c "CREATE DATABASE btw_memo_test"; \
 		fi; \
 	fi
-	cd backend && TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -count=1 ./...
+	cd backend && TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -p 1 -count=1 ./...
 
 check:
 	$(MAKE) -C backend check
