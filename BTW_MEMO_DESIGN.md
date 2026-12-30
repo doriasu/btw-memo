@@ -161,6 +161,7 @@ PC（`lg` 以上）での 2 ペイン・スライド体験を主軸としつつ�
 | :--- | :--- | :--- |
 | **フロントエンド** | TanStack Start（React / TypeScript / Tailwind CSS v4） | 本番は Cloudflare（Pages / Workers）配信 |
 | **バックエンド API** | Go（`net/http` or `chi` ＋ `pgx/v5` ＋ `goose` ＋ `sqlc`） | 本番は GCP Cloud Run（最小インスタンス 0）。マイグレーションは `goose`、型安全クエリ生成は `sqlc` |
+| **API 契約・型同期** | OpenAPI 3.0（`api/openapi.yaml`）＋ `oapi-codegen` ＋ `openapi-typescript` / `openapi-fetch` | スキーマ駆動開発（`api/openapi.yaml` を正として `make gen-api` で Go / TS 型を一括生成） |
 | **データベース** | PostgreSQL 17 | ローカルは Docker（`compose.yaml`）、本番は **Neon**（無料枠・Scale-to-Zero・RLS 利用可） |
 | **認証** | Clerk | Passkey ＋ Google OAuth / メールリンク併用（設定はダッシュボード管理、キーは Secret Manager） |
 | **インフラ管理** | Terraform（`infra/`） | Cloudflare / GCP Cloud Run / Secret Manager / Neon をコード管理 |
@@ -176,6 +177,7 @@ PC（`lg` 以上）での 2 ペイン・スライド体験を主軸としつつ�
 | **アプリデータ永続化** | **PostgreSQL（Neon / Docker）** | 自前 `users` / `auth_identities`（紐づけのみ）と、`pages` / `blocks` / `btw_links` / `page_tags`、複合外部キー制約、RLS |
 
 #### 設計上の重要ルール
+- **スキーマ駆動開発を徹底する**: HTTP API は `api/openapi.yaml` を唯一の正として `make gen-api` で Go / TS 型を生成し、DB は `backend/db/migrations/` ＋ `backend/db/queries/` を起点に `make db-migrate` / `make sqlc` で同期する。実装より先にスキーマを更新し、手書き DTO の二重管理を作らない。
 - **自前 DB に認証の機密情報を持たない**: パスワードハッシュ、`sessions` テーブル、`passkeys` テーブルは一切作らない。メールアドレスや表示名・アイコンも基本的に Clerk 側（フロントの Clerk SDK / JWT）を正とし、自前 DB には持たない（二重管理・同期ズレを防ぐ）。
 - **自前の `users.id`（UUIDv7）を 1 枚挟む**: `pages.user_id` や `blocks.user_id` に Clerk の ID（`user_2xxx...`）を直接書かない。将来 Clerk から別認証（Auth0 / Firebase / Better Auth 等）へ移行したくなっても、メモデータ側の `user_id` を一切書き換えずに済む。
 - **Passkey 単体にしない**: Passkey はベンダー間エクスポート不可＋端末紛失時の詰みリスクがあるため、Clerk 側で **Passkey ＋ Google OAuth（またはメールリンク）** を併用する。
@@ -184,13 +186,16 @@ PC（`lg` 以上）での 2 ペイン・スライド体験を主軸としつつ�
 
 ```text
 btw-memo/
-├── Makefile            # make dev 一発で Postgres + Go + TanStack Start を起動
+├── Makefile            # make dev / make gen-api / make sqlc 等の共通タスク
 ├── compose.yaml        # ローカル開発用 PostgreSQL
+├── api/
+│   └── openapi.yaml    # OpenAPI 3.0 スキーマ（Go / TS 型自動生成の正）
 ├── infra/              # Terraform（Cloudflare / GCP Cloud Run / Secret Manager / Neon）
 │   └── environments/
 │       └── prod/
 ├── backend/            # Go API サーバ（net/http or chi + pgx/v5 + goose + sqlc）
 │   ├── sqlc.yaml       # sqlc 設定（UUIDv7 / time.Time マッピング）
+│   ├── oapi-codegen.yaml # OpenAPI → Go DTO 型生成設定
 │   ├── cmd/
 │   │   ├── server/
 │   │   └── migrate/    # goose マイグレーション実行 CLI
@@ -202,13 +207,13 @@ btw-memo/
 │   │   ├── auth/       # ダミーミドルウェア → Phase 7 で Clerk JWT 検証に差し替え
 │   │   ├── db/         # Postgres 接続・goose 実行・sqlcgen（自動生成）
 │   │   ├── repo/       # userId 束縛リポジトリ層（sqlcgen を薄くラップ）
-│   │   └── handler/    # HTTP ハンドラ
+│   │   └── handler/    # HTTP ハンドラ（apigen/ 配下に OpenAPI 生成型）
 │   └── Dockerfile
 └── frontend/           # TanStack Start (React + TypeScript)
     └── src/
         ├── routes/
         ├── components/
-        └── lib/        # API クライアント・タグ抽出など
+        └── lib/        # API クライアント（api/schema.gen.ts + openapi-fetch）・タグ抽出など
 ```
 
 > **PostgreSQL の利点**: ローカルは `compose.yaml` の Postgres、本番は Neon に接続先 URL（`DATABASE_URL`）を切り替えるだけで同一 SQL・標準 `BeginTx`・RLS がそのまま動く（将来 VM や Cloud SQL へ移すのも接続文字列の変更のみ）。

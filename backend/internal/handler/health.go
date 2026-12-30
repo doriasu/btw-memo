@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"btw-memo/backend/internal/auth"
+	"btw-memo/backend/internal/handler/apigen"
 )
 
 const healthPingTimeout = 5 * time.Second
@@ -22,10 +23,6 @@ type MuxConfig struct {
 	Pinger         Pinger
 	PageStore      PageStoreFactory
 	AuthMiddleware auth.Middleware
-}
-
-type healthResponse struct {
-	OK bool `json:"ok"`
 }
 
 // NewMux constructs the application's HTTP request multiplexer.
@@ -47,7 +44,7 @@ func newHealthHandler(db Pinger) http.HandlerFunc {
 		if db == nil {
 			slog.ErrorContext(r.Context(), "health check failed: database pinger is nil")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(healthResponse{OK: false})
+			_ = json.NewEncoder(w).Encode(apigen.HealthResponse{OK: false})
 			return
 		}
 
@@ -57,11 +54,11 @@ func newHealthHandler(db Pinger) http.HandlerFunc {
 		if err := db.Ping(pingCtx); err != nil {
 			slog.ErrorContext(r.Context(), "health check database ping failed", "err", err)
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(healthResponse{OK: false})
+			_ = json.NewEncoder(w).Encode(apigen.HealthResponse{OK: false})
 			return
 		}
 
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(healthResponse{OK: true})
+		_ = json.NewEncoder(w).Encode(apigen.HealthResponse{OK: true})
 	}
 }

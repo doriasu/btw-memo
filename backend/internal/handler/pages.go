@@ -8,12 +8,12 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"btw-memo/backend/internal/auth"
+	"btw-memo/backend/internal/handler/apigen"
 	"btw-memo/backend/internal/repo"
 )
 
@@ -35,48 +35,6 @@ func NewPoolPageStoreFactory(pool *pgxpool.Pool) PageStoreFactory {
 	return func(userID uuid.UUID) (PageStore, error) {
 		return repo.NewUserRepo(pool, userID)
 	}
-}
-
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
-type pageSummaryResponse struct {
-	ID        uuid.UUID `json:"id"`
-	Pinned    bool      `json:"pinned"`
-	TitleLine string    `json:"title_line"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-type listPagesResponse struct {
-	Pages []pageSummaryResponse `json:"pages"`
-}
-
-type blockResponse struct {
-	ID        uuid.UUID `json:"id"`
-	Position  int32     `json:"position"`
-	Text      string    `json:"text"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-type pageDetailResponse struct {
-	ID        uuid.UUID       `json:"id"`
-	Pinned    bool            `json:"pinned"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
-	Blocks    []blockResponse `json:"blocks"`
-}
-
-type syncBlockRequestItem struct {
-	ID       *string `json:"id"`
-	Position *int32  `json:"position"`
-	Text     string  `json:"text"`
-}
-
-type syncBlocksRequest struct {
-	Blocks []syncBlockRequestItem `json:"blocks"`
 }
 
 type pageHandler struct {
@@ -101,14 +59,14 @@ func registerPageRoutes(mux *http.ServeMux, factory PageStoreFactory, authMiddle
 func (h *pageHandler) storeForRequest(w http.ResponseWriter, r *http.Request) (PageStore, bool) {
 	userID, ok := auth.UserIDFromContext(r.Context())
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, errorResponse{Error: "unauthorized"})
+		writeJSON(w, http.StatusUnauthorized, apigen.ErrorResponse{Error: "unauthorized"})
 		return nil, false
 	}
 
 	store, err := h.newStore(userID)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "failed to initialize user repository", "err", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "internal server error"})
+		writeJSON(w, http.StatusInternalServerError, apigen.ErrorResponse{Error: "internal server error"})
 		return nil, false
 	}
 
@@ -124,15 +82,15 @@ func (h *pageHandler) listPages(w http.ResponseWriter, r *http.Request) {
 	summaries, err := store.ListPages(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "list pages failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "internal server error"})
+		writeJSON(w, http.StatusInternalServerError, apigen.ErrorResponse{Error: "internal server error"})
 		return
 	}
 
-	resp := listPagesResponse{
-		Pages: make([]pageSummaryResponse, 0, len(summaries)),
+	resp := apigen.ListPagesResponse{
+		Pages: make([]apigen.PageSummary, 0, len(summaries)),
 	}
 	for _, s := range summaries {
-		resp.Pages = append(resp.Pages, pageSummaryResponse{
+		resp.Pages = append(resp.Pages, apigen.PageSummary{
 			ID:        s.ID,
 			Pinned:    s.Pinned,
 			TitleLine: s.TitleLine,
@@ -153,7 +111,7 @@ func (h *pageHandler) createPage(w http.ResponseWriter, r *http.Request) {
 	detail, err := store.CreatePage(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "create page failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "internal server error"})
+		writeJSON(w, http.StatusInternalServerError, apigen.ErrorResponse{Error: "internal server error"})
 		return
 	}
 
@@ -168,18 +126,18 @@ func (h *pageHandler) getPage(w http.ResponseWriter, r *http.Request) {
 
 	pageID, err := parseUUIDParam(r.PathValue("pageId"))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid pageId"})
+		writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: "invalid pageId"})
 		return
 	}
 
 	detail, err := store.GetPage(r.Context(), pageID)
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, errorResponse{Error: "page not found"})
+			writeJSON(w, http.StatusNotFound, apigen.ErrorResponse{Error: "page not found"})
 			return
 		}
 		slog.ErrorContext(r.Context(), "get page failed", "page_id", pageID, "err", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "internal server error"})
+		writeJSON(w, http.StatusInternalServerError, apigen.ErrorResponse{Error: "internal server error"})
 		return
 	}
 
@@ -194,39 +152,39 @@ func (h *pageHandler) syncPageBlocks(w http.ResponseWriter, r *http.Request) {
 
 	pageID, err := parseUUIDParam(r.PathValue("pageId"))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid pageId"})
+		writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: "invalid pageId"})
 		return
 	}
 
-	var req syncBlocksRequest
+	var req apigen.SyncBlocksRequest
 	if err := decodeStrictJSON(w, r, &req); err != nil {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, errorResponse{Error: "request body too large"})
+			writeJSON(w, http.StatusRequestEntityTooLarge, apigen.ErrorResponse{Error: "request body too large"})
 			return
 		}
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: err.Error()})
 		return
 	}
 
 	inputs, err := toBlockSyncInputs(req.Blocks)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: err.Error()})
 		return
 	}
 
 	detail, err := store.SyncPageBlocks(r.Context(), pageID, inputs)
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
-			writeJSON(w, http.StatusNotFound, errorResponse{Error: "page not found"})
+			writeJSON(w, http.StatusNotFound, apigen.ErrorResponse{Error: "page not found"})
 			return
 		}
 		if errors.Is(err, repo.ErrInvalidInput) {
-			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid blocks payload"})
+			writeJSON(w, http.StatusBadRequest, apigen.ErrorResponse{Error: "invalid blocks payload"})
 			return
 		}
 		slog.ErrorContext(r.Context(), "sync page blocks failed", "page_id", pageID, "err", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "internal server error"})
+		writeJSON(w, http.StatusInternalServerError, apigen.ErrorResponse{Error: "internal server error"})
 		return
 	}
 
@@ -262,7 +220,7 @@ func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	return nil
 }
 
-func toBlockSyncInputs(items []syncBlockRequestItem) ([]repo.BlockSyncInput, error) {
+func toBlockSyncInputs(items []apigen.SyncBlockRequestItem) ([]repo.BlockSyncInput, error) {
 	if len(items) == 0 {
 		return nil, errors.New("blocks must contain at least one item")
 	}
@@ -293,10 +251,10 @@ func toBlockSyncInputs(items []syncBlockRequestItem) ([]repo.BlockSyncInput, err
 	return inputs, nil
 }
 
-func mapPageDetailResponse(detail repo.PageDetail) pageDetailResponse {
-	blocks := make([]blockResponse, 0, len(detail.Blocks))
+func mapPageDetailResponse(detail repo.PageDetail) apigen.PageDetail {
+	blocks := make([]apigen.Block, 0, len(detail.Blocks))
 	for _, b := range detail.Blocks {
-		blocks = append(blocks, blockResponse{
+		blocks = append(blocks, apigen.Block{
 			ID:        b.ID,
 			Position:  b.Position,
 			Text:      b.Text,
@@ -305,7 +263,7 @@ func mapPageDetailResponse(detail repo.PageDetail) pageDetailResponse {
 		})
 	}
 
-	return pageDetailResponse{
+	return apigen.PageDetail{
 		ID:        detail.ID,
 		Pinned:    detail.Pinned,
 		CreatedAt: detail.CreatedAt.UTC(),
