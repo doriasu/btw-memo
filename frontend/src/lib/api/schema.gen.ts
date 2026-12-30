@@ -28,7 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List pages for the authenticated user */
+        /** List top-level pages for the authenticated user */
         get: operations["listPages"];
         put?: never;
         /** Create a new page with an initial empty block */
@@ -49,10 +49,31 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get a page and its ordered blocks */
+        /** Get a page with its ordered blocks, child btw links, and ancestor path */
         get: operations["getPage"];
         put?: never;
         post?: never;
+        /** Delete a page while preserving child btw pages as independent top-level pages */
+        delete: operations["deletePage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pages/{pageId}/btw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page UUID (UUIDv7) */
+                pageId: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a child btw page linked from a parent block */
+        post: operations["createBtw"];
         delete?: never;
         options?: never;
         head?: never;
@@ -113,6 +134,35 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        BtwLink: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parent_page_id: string;
+            /**
+             * Format: uuid
+             * @description Anchor block UUID on parent page, or null if the parent block was deleted
+             */
+            parent_block_id: string | null;
+            /** Format: uuid */
+            child_page_id: string;
+            /** @description First line of the child btw page's first block */
+            child_title_line: string;
+            /**
+             * Format: int32
+             * @description Number of direct child btw links under child_page_id
+             */
+            child_btw_count: number;
+            /** @description Snapshot of the anchor text captured when the btw branch was created */
+            anchor_quote: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PageAncestor: {
+            /** Format: uuid */
+            id: string;
+            title_line: string;
+        };
         PageDetail: {
             /** Format: uuid */
             id: string;
@@ -122,6 +172,23 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             blocks: components["schemas"]["Block"][];
+            /** @description Direct child btw links branching from this page, ordered by created_at ASC, id ASC */
+            btw_links: components["schemas"]["BtwLink"][];
+            /** @description Ancestor pages ordered from top-level root to immediate parent (empty for top-level pages) */
+            ancestors: components["schemas"]["PageAncestor"][];
+        };
+        CreateBtwRequest: {
+            /**
+             * Format: uuid
+             * @description Anchor block UUID belonging to the parent page
+             */
+            parent_block_id: string;
+            /** @description Anchor quote text snapshot (may be empty if branching from an empty line) */
+            anchor_quote: string;
+        };
+        CreateBtwResponse: {
+            btw_link: components["schemas"]["BtwLink"];
+            child_page: components["schemas"]["PageDetail"];
         };
         SyncBlockRequestItem: {
             /**
@@ -235,7 +302,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Flat list of pages ordered by pinned and updated_at */
+            /** @description Flat list of top-level pages (excluding btw child pages) ordered by pinned and updated_at */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -282,7 +349,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Page detail with ordered blocks */
+            /** @description Page detail with ordered blocks, direct child btw links, and ancestors */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -294,6 +361,63 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    deletePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page UUID (UUIDv7) */
+                pageId: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    createBtw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page UUID (UUIDv7) */
+                pageId: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBtwRequest"];
+            };
+        };
+        responses: {
+            /** @description Created btw link and child page detail */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateBtwResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalServerError"];
         };
     };
