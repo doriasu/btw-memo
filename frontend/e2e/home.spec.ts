@@ -163,9 +163,8 @@ class InMemoryPagesAPI {
 				const now = this.nextTimestamp();
 				const nextBlocks: MockBlock[] = [];
 
-				for (let i = 0; i < body.blocks.length; i += 1) {
-					const item = body.blocks[i];
-					const position = item.position ?? i;
+				for (const [index, item] of body.blocks.entries()) {
+					const position = item.position ?? index;
 					if (item.id != null) {
 						const prev = existingById.get(item.id);
 						if (!prev) {
