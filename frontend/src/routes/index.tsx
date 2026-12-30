@@ -1,94 +1,106 @@
-import { createFileRoute } from '@tanstack/react-router';
-import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '#/lib/api/client';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useEffect } from 'react';
+import { useEditorHeader } from '#/components/EditorHeaderContext';
+import { useCreatePageMutation, usePagesQuery } from '#/lib/query/pages';
 
-export const Route = createFileRoute('/')({ component: Home });
+export const Route = createFileRoute('/')({ component: HomeIndex });
 
-type HealthState =
-	| { status: 'loading' }
-	| { status: 'ok'; ok: boolean }
-	| { status: 'error'; message: string };
-
-function Home() {
-	const [health, setHealth] = useState<HealthState>({ status: 'loading' });
-
-	const checkHealth = useCallback(async (signal?: AbortSignal) => {
-		setHealth({ status: 'loading' });
-		try {
-			const { data, response } = await apiClient.GET('/api/health', { signal });
-			if (!response.ok) {
-				setHealth({
-					status: 'error',
-					message: `HTTP ${response.status}`,
-				});
-				return;
-			}
-			if (typeof data?.ok !== 'boolean') {
-				setHealth({
-					status: 'error',
-					message: '予期しないレスポンス形式です',
-				});
-				return;
-			}
-			setHealth({ status: 'ok', ok: data.ok });
-		} catch (err) {
-			if (err instanceof DOMException && err.name === 'AbortError') {
-				return;
-			}
-			setHealth({
-				status: 'error',
-				message: err instanceof Error ? err.message : '通信エラー',
-			});
-		}
-	}, []);
+function HomeIndex() {
+	const navigate = useNavigate();
+	const { resetHeader } = useEditorHeader();
+	const pagesQuery = usePagesQuery();
+	const createPageMutation = useCreatePageMutation();
 
 	useEffect(() => {
-		const controller = new AbortController();
-		void checkHealth(controller.signal);
-		return () => controller.abort();
-	}, [checkHealth]);
+		resetHeader();
+	}, [resetHeader]);
+
+	const latestPageId = pagesQuery.data?.[0]?.id;
+
+	useEffect(() => {
+		if (!latestPageId) {
+			return;
+		}
+		void navigate({
+			to: '/pages/$pageId',
+			params: { pageId: latestPageId },
+			replace: true,
+		});
+	}, [latestPageId, navigate]);
+
+	const handleCreatePage = () => {
+		if (createPageMutation.isPending) {
+			return;
+		}
+		createPageMutation.mutate(undefined, {
+			onSuccess(detail) {
+				void navigate({
+					to: '/pages/$pageId',
+					params: { pageId: detail.id },
+				});
+			},
+		});
+	};
+
+	if (pagesQuery.isPending || latestPageId) {
+		return (
+			<div
+				className="flex flex-1 items-center justify-center p-6 text-sm text-neutral-500"
+				data-testid="home-loading"
+			>
+				読み込み中…
+			</div>
+		);
+	}
+
+	if (pagesQuery.isError) {
+		return (
+			<div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+				<p className="text-sm text-red-700" data-testid="home-error">
+					ページ一覧の読み込みに失敗しました
+				</p>
+				<button
+					type="button"
+					onClick={() => void pagesQuery.refetch()}
+					className="inline-flex min-h-11 items-center rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50"
+				>
+					再読み込み
+				</button>
+			</div>
+		);
+	}
 
 	return (
-		<main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center px-6">
-			<h1 className="text-2xl font-semibold tracking-tight">btw-memo</h1>
-			<p className="mt-2 text-sm text-neutral-600">
-				TanStack Start + TypeScript + Tailwind CSS + Biome
-			</p>
-
-			<section
-				aria-label="API ヘルスチェック"
-				className="mt-6 rounded-lg border border-neutral-200 p-4"
+		<div
+			className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center"
+			data-testid="empty-state"
+		>
+			<div className="max-w-sm space-y-2">
+				<h1 className="text-lg font-semibold text-neutral-900">
+					まだメモがありません
+				</h1>
+				<p className="text-sm leading-relaxed text-neutral-500">
+					タイトル入力なしでそのまま書き始められます。先頭の 1
+					行目が自動でページタイトルになります。
+				</p>
+			</div>
+			<button
+				type="button"
+				onClick={handleCreatePage}
+				disabled={createPageMutation.isPending}
+				data-testid="empty-create-page-button"
+				className="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-neutral-800 disabled:opacity-50"
 			>
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<div className="min-w-0">
-						<p className="text-xs font-medium text-neutral-500">
-							GET /api/health
-						</p>
-						<p className="mt-1 text-sm font-medium" data-testid="health-status">
-							{health.status === 'loading' && (
-								<span className="text-neutral-500">確認中...</span>
-							)}
-							{health.status === 'ok' && health.ok && (
-								<span className="text-emerald-700">OK (ok: true)</span>
-							)}
-							{health.status === 'ok' && !health.ok && (
-								<span className="text-amber-700">Degraded (ok: false)</span>
-							)}
-							{health.status === 'error' && (
-								<span className="text-red-700">Error: {health.message}</span>
-							)}
-						</p>
-					</div>
-					<button
-						type="button"
-						onClick={() => void checkHealth()}
-						disabled={health.status === 'loading'}
-						className="min-h-11 rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:opacity-50"
-					>
-						再確認
-					</button>
-				</div>
-			</section>
-		</main>
+				<span aria-hidden="true">＋</span>
+				<span>
+					{createPageMutation.isPending ? '作成中…' : '新しいメモを作成'}
+				</span>
+			</button>
+			{createPageMutation.isError && (
+				<p className="text-xs text-red-700">
+					メモの作成に失敗しました。もう一度お試しください。
+				</p>
+			)}
+		</div>
 	);
 }
