@@ -92,24 +92,33 @@ sql:
 - `pg_catalog.timestamptz` も `nullable: false`（`time.Time`）と `nullable: true`（`*time.Time`）の双方を定義し、`emit_pointers_for_null_types: true` と合わせて生成コードから `pgtype.*` を排除する。
 - `sqlc` は `goose` 形式（`-- +goose Up` / `-- +goose Down`）のマイグレーションファイルをそのままスキーマとして解釈する。
 - 生成コード `internal/db/sqlcgen` はハンドラから直接呼ばず、必ず `internal/repo` の `NewUserRepo(pool, userID)` 経由で利用する。すべての業務クエリは先頭パラメータ `$1` に `user_id` を必須とする。
+- `SET CONSTRAINTS uq_blocks_user_page_position DEFERRED` のようなセッション／トランザクション制御文は `db/queries/*.sql` に置かず、`internal/repo` から `tx.Exec(...)` で直接発行する（`sqlc` パーサ非対応によるエラー回避）。
+- 差分同期や clone で `ANY($3::uuid[])` に `[]uuid.UUID` を渡すクエリは、Phase 1 の PostgreSQL 統合テストで `pgx/v5` の配列エンコード疎通を必ず検証する。
 
 ### 2.3 ツール管理・Makefile・テスト・Neon 運用方針
 
 - **`mise.toml`**: `sqlc` CLI を **`1.28+`（最新安定版）でバージョン固定**して追加する（PostgreSQL 15+ の `ON DELETE SET NULL (col)` 構文を確実に解析するため）。
 - **`goose` の実行方式**:
   - `backend/go.mod` に `github.com/pressly/goose/v3` をライブラリ導入する。
-  - `internal/db/migrate.go` では `db.Open` が返す `*pgxpool.Pool` を `github.com/jackc/pgx/v5/stdlib` の `stdlib.OpenDBFromPool(pool)` で `*sql.DB` に橋渡しし、グローバル状態を避けられる **`goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS, goose.WithSessionLocker(locker))`**（`lock.NewPostgresSessionLocker()` 併用）を使用する。
+  - `internal/db/migrate.go` では `db.Open` が返す `*pgxpool.Pool` を `github.com/jackc/pgx/v5/stdlib` の `stdlib.OpenDBFromPool(pool)` で `*sql.DB` に橋渡しし、グローバル状態を避けられる **`goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS, goose.WithSessionLocker(locker))`**（`lock.NewPostgresSessionLocker()` 併用）を使用する（セッションロック保持と DDL 実行で 2 接続を使用するため、プール設定は `MaxConns >= 2` を満たすこと）。
+  - `cmd/migrate` の接続先は **`DIRECT_DATABASE_URL` が設定されていれば優先し、未設定時は `DATABASE_URL` へフォールバック**する（ローカル開発は `DATABASE_URL` のみで動作し、本番 Neon のみ Direct URL を指定できる）。
 - **Makefile**:
-  - `make db-migrate`: `go run ./cmd/migrate up` を実行し、ローカル環境では Docker コンテナ内の `pg_dump` で `backend/db/schema.sql` を更新する（ホスト環境依存と `goose` 管理テーブル混入を排除）：
+  - `make db-migrate`: `go run ./cmd/migrate up` を実行し、ローカル環境では Docker コンテナ内の `pg_dump` で `backend/db/schema.sql` を更新する（ホスト環境依存・`goose` 管理テーブル混入・PG 17.6+ のランダム `\restrict` / `\unrestrict` 行によるノイズ差分を排除し、途中失敗で追跡ファイルを空にしないよう一時ファイル経由で置換する）：
     ```bash
+    set -euo pipefail
+    tmp_schema="$(mktemp)"
+    trap 'rm -f "$tmp_schema"' EXIT
     docker compose exec -T postgres pg_dump \
       --schema-only --no-owner --no-privileges \
       --exclude-table=goose_db_version --exclude-table=goose_db_version_id_seq \
-      -U btw -d btw_memo > backend/db/schema.sql
+      -U btw -d btw_memo \
+      | grep -Ev '^\\(un)?restrict ' > "$tmp_schema"
+    mv "$tmp_schema" backend/db/schema.sql
     ```
   - `make sqlc`: `cd backend && sqlc generate` を実行する。
 - **テスト用 DB の分離**:
-  - `make test-db` は開発 DB（`btw_memo`）とは分離したテスト専用 DB（`btw_memo_test`）に対して実行し、開発データを破壊しないようにする。テスト初期化で `internal/db/migrate.go` から embed SQL を適用する。
+  - `make test-db` は開発 DB（`btw_memo`）とは分離したテスト専用 DB（`btw_memo_test`）に対して実行し、開発データを破壊しないようにする。
+  - `compose.yaml` は初回に `btw_memo` のみ作成する（また `/docker-entrypoint-initdb.d/` は既存ボリュームでは再実行されない）ため、`make test-db` 側で `psql` 経由により `btw_memo_test` の存在を確認して未作成なら `CREATE DATABASE btw_memo_test` を冪等に実行した上で、テスト初期化から `internal/db/migrate.go` の embed SQL を適用する。
 - **Phase 1 ダミーユーザーシードの配置**:
   - 固定 UUIDv7 定数 `01900000-0000-7000-8000-000000000001` は **絶対に `goose` マイグレーション SQL（`00001_init.sql`）へ書かない**（本番 Neon への混入防止）。
   - Phase 1 の開発用起動処理／ダミー認証ミドルウェア側でのみ冪等シード（`INSERT INTO users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING`）し、Phase 7 の Clerk 導入時に撤去する。
@@ -126,7 +135,7 @@ sql:
 CREATE TABLE users (
     id         UUID        PRIMARY KEY,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    -- 可変属性はないが、全テーブル共通タイムスタンプ規約のため保持
+    -- 可変属性はないが、主要エンティティ（users / pages / blocks）の共通タイムスタンプ規約のため保持
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -264,12 +273,12 @@ CREATE TABLE page_tags (
 
     PRIMARY KEY (user_id, page_id, tag),
 
-    -- 先頭 '#' を除いた空白なし・非空の正規化タグのみ許可
+    -- 先頭 '#' を除いた空白（全角スペース U+3000 含む）なし・非空の正規化タグのみ許可
     CONSTRAINT chk_page_tags_tag_normalized
         CHECK (
             length(tag) > 0
             AND tag = btrim(tag)
-            AND tag !~ '[[:space:]]'
+            AND tag !~ E'[[:space:]\u3000]'
             AND left(tag, 1) <> '#'
         ),
 
@@ -333,28 +342,31 @@ DROP TABLE auth_identities;
      RETURNING id;
      ```
    - 0 件なら即 `ErrNotFound`（`404`）を返し、子テーブルには一切触れない。
-   - PostgreSQL の `UPDATE`（主キー／ユニークキー非変更）は自動的に `FOR NO KEY UPDATE` ロックを取得するため、**ページ配下を変更する全処理（単一ブロック `PATCH`・一括同期 `PUT`・`btw` 作成・`page_tags` 同期）が必ず「親 `pages` → 子テーブル」の単一ロック順序に統一され、AB-BA デッドロック（`40P01`）を構造的に防止**できる。
-   - ページ削除（`DELETE /api/pages/:pageId`）のみ、明示的に `SELECT id FROM pages WHERE user_id = $1 AND id = $2 FOR UPDATE` を使う。
+   - PostgreSQL の `UPDATE`（主キー／ユニークキー非変更）は自動的に `FOR NO KEY UPDATE` ロックを取得するため、**ページ配下を変更する全処理（ブロック差分同期 `PUT`・将来の単一ブロック更新・`btw` 作成・`page_tags` 同期）が必ず「親 `pages` → 子テーブル」の単一ロック順序に統一され、AB-BA デッドロック（`40P01`）を構造的に防止**できる。
+   - ページ削除（Phase 3 の `DELETE /api/pages/:pageId`）のみ、明示的に `SELECT id FROM pages WHERE user_id = $1 AND id = $2 FOR UPDATE` を使う。
 
-### 5.2 Phase 1 の主要クエリと業務不変条件
+### 5.2 Phase 1 の実装対象 API・主要クエリと業務不変条件
+
+Phase 1 で実装する最小 API は以下の **4 本** に固定する（`DELETE /api/pages/:pageId` は Phase 3、`PATCH /api/pages/:pageId` ピン留めは Phase 8 で追加。単一ブロック単位の `PATCH` / `DELETE` は必要になった場合のみ追加し、下記の不変条件と `withPageWriteTx` ロック順序を同様に適用する）：
 
 1. **ページ一覧取得（`GET /api/pages`）**:
-   - `pages` を `idx_pages_user_list` でソート取得しつつ、`LEFT JOIN LATERAL` で `blocks` の先頭行（`ORDER BY position ASC LIMIT 1`）だけを取得し、`COALESCE(first_block.text, '')::text AS first_block_text` として非 NULL の `string` で返す。
+   - `pages` を `idx_pages_user_list` でソート取得しつつ、`LEFT JOIN LATERAL` で `blocks` の先頭行（`ORDER BY position ASC LIMIT 1`）だけを取得し、先頭 1 行目（例：`left(split_part(COALESCE(first_block.text, ''), E'\n', 1), 200)::text AS title_line`、または Go 側での 1 行目抽出）として非 NULL の `string` で返す（長文ブロック貼り付け時に一覧レスポンスが肥大化するのを防ぐ）。
    - Phase 3 以降は `WHERE NOT EXISTS (SELECT 1 FROM btw_links l WHERE l.user_id = p.user_id AND l.child_page_id = p.id)` を足してトップレベルページのみを一覧対象にする（`uq_btw_links_user_child_page` がアンチジョインに効く）。
 2. **ページ作成（`POST /api/pages`）**:
    - 1 トランザクション内で `pages` 1 件 ＋ 空の初期ブロック（`position = 0`, `text = ''`）1 件を同時作成する。
 3. **ページ詳細取得（`GET /api/pages/:pageId`）**:
    - `pages` を `WHERE user_id = $1 AND id = $2` で取得（0 件なら `404`）。
    - `blocks` を `WHERE user_id = $1 AND page_id = $2 ORDER BY position ASC` で取得（`uq_blocks_user_page_position` インデックス利用）。
-4. **ページ内ブロック保存・削除・clone の厳守ルール**:
+4. **ページ内ブロック差分同期（`PUT /api/pages/:pageId/blocks`）および全フェーズ共通の不変条件**:
    - **最小 1 ブロック不変条件（`N >= 1`）**:
      - `PUT /api/pages/:pageId/blocks` での空配列 `[]` は **`400 Bad Request`**。
-     - `DELETE /api/pages/:pageId/blocks/:blockId` で最後の 1 ブロックを削除しようとした場合は **`400 Bad Request`** で拒否（本文を空にしたい場合は `text = ''` への更新、ページごと消したい場合は `DELETE /api/pages/:pageId` を使う）。
+     - 将来単一ブロック削除 API を設ける場合も最後の 1 ブロック削除は **`400 Bad Request`** で拒否（本文を空にしたい場合は `text = ''` への更新、ページごと消したい場合は Phase 3 の `DELETE /api/pages/:pageId` を使う）。
      - Phase 5 の `POST /api/pages/:pageId/clone` で `block_ids: []` を明示指定した場合も **`400 Bad Request`**。
-   - **【厳守】ID を維持する差分同期（全削除＋再挿入の禁止）**:
-     - Phase 3 の `fk_btw_links_parent_block` の `ON DELETE SET NULL (parent_block_id)` は遅延不可で `DELETE` 実行時に即時発火する。
-     - そのため `PUT /api/pages/:pageId/blocks` で「ページ内全 `blocks` を `DELETE` してから再 `INSERT`」すると、編集・並び替えのたびに全 `btw` のアンカーが `NULL` 化してしまう。
-     - 必ず `withPageWriteTx` ＋ `SET CONSTRAINTS uq_blocks_user_page_position DEFERRED` の中で、**① 削除された ID のみ `DELETE`、② 残存する ID は `UPDATE text / position`、③ 新規 ID のみ `INSERT`** の差分同期を行い、アプリ層で `position = 0..N-1`（重複なし・負数なし）および `id` 重複なしを検証する。
+   - **【厳守】ID を維持する差分同期・Go 側 UUIDv7 採番・未知 ID の拒否**:
+     - Phase 3 の `fk_btw_links_parent_block` の `ON DELETE SET NULL (parent_block_id)` は遅延不可で `DELETE` 実行時に即時発火する。そのため「ページ内全 `blocks` を `DELETE` してから再 `INSERT`」すると、編集・並び替えのたびに全 `btw` のアンカーが `NULL` 化してしまうため**全削除＋再挿入は禁止**する。
+     - **新規ブロックの ID 採番**: リクエストで新規追加するブロックは `id` を省略または `null` とし、**Go 側で UUIDv7 を採番してレスポンスで返す**（クライアント採番 UUID の受け入れは禁止）。
+     - **未知の非 `null` ID の拒否**: `withPageWriteTx` 内でまず DB から対象 `(user_id, page_id)` の既存ブロック ID 集合を取得し、リクエストに含まれる非 `null` の `id` がその集合に存在しない場合は `INSERT` せず **`400 Bad Request`（または一律 `404`）** で拒否する（他ページ／他ユーザー ID の混入、および `PRIMARY KEY` 衝突による存在オラクルを防止）。
+     - **差分同期手順**: `withPageWriteTx` 内で `tx.Exec(ctx, "SET CONSTRAINTS uq_blocks_user_page_position DEFERRED")` を発行し、アプリ層で `N >= 1`・`position = 0..N-1`（重複なし・負数なし）・リクエスト内の非 `null` `id` 重複なしを検証した上で、**① 既存集合にあってリクエストにない ID のみ `DELETE`、② 残存する ID は `text` または `position` に変化がある行のみ `UPDATE`（`IS DISTINCT FROM` 条件付きで `updated_at = now()` も更新）、③ `id` が `null` の新規要素のみ Go 採番 UUIDv7 で `INSERT`** を実行する。
    - **複数タブ同時編集の競合方針**:
      - Phase 1〜3 のデバウンス自動保存は **Last-Write-Wins（後勝ち）** を前提とし、必要に応じて将来 `pages.version` による楽観ロックを検討する。
 
@@ -362,7 +374,7 @@ DROP TABLE auth_identities;
 
 - **対象テーブルの境界**:
   - テナント RLS を有効化するのはアプリデータ 4 テーブル（`pages` / `blocks` / `btw_links` / `page_tags`）のみ。
-  - `users` / `auth_identities` は認証ミドルウェアの JIT 解決や `user.deleted` Webhook が `user_id` 確定前に参照するためテナント RLS 対象外とする（`DELETE FROM users` による `ON DELETE CASCADE` は PostgreSQL 仕様上問題なく子テーブルを連鎖削除できる）。
+  - `users` / `auth_identities` は認証ミドルウェアの JIT 解決や `user.deleted` Webhook が `user_id` 確定前に参照するためテナント RLS 対象外とする（`DELETE FROM users` による `ON DELETE CASCADE` は PostgreSQL の RI トリガ仕様上 `FORCE ROW LEVEL SECURITY` もバイパスして子テーブルを連鎖削除できる）。
 - **ポリシー式（fail-closed）**:
   - `current_setting(..., true)::uuid` は空文字で `22P02` 例外を起こすため、必ず `NULLIF` を噛ませる：
     ```sql
@@ -371,5 +383,6 @@ DROP TABLE auth_identities;
     ```
 - **トランザクション内設定**:
   - `UserRepo.withTx` の先頭で `SELECT set_config('app.current_user_id', $1, true)` を発行する（トランザクション内限定のため、`pgxpool` および Neon の PgBouncer Transaction Pooling でも他リクエストへ漏洩しない）。
-- **DB ロール分離**:
+- **DB ロール分離と検証**:
   - テーブル所有者ロールはマイグレーション専用とし、Go API 実行用には **`NOSUPERUSER NOBYPASSRLS`** の専用ロールを作成した上で、対象 4 テーブルに `ENABLE ROW LEVEL SECURITY` ＋ `FORCE ROW LEVEL SECURITY` を適用する。
+  - Phase 8 の統合テストでは、**`NOSUPERUSER NOBYPASSRLS` ロール＋`FORCE ROW LEVEL SECURITY` 有効状態**で「他ユーザー行の見えないこと」「`app.current_user_id` 未設定時に fail-closed になること」「`DELETE FROM users` による全子テーブルの連鎖削除が成功すること」を必ず検証する。
