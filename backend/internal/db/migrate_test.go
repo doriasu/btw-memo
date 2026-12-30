@@ -94,8 +94,13 @@ func TestMigrate_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MigrationStatus failed: %v", err)
 	}
-	if len(statuses) == 0 || statuses[0].State != goose.StateApplied {
-		t.Fatalf("expected 00001_init.sql to be applied, got %+v", statuses)
+	if len(statuses) < 2 {
+		t.Fatalf("expected at least 2 migrations to be registered, got %+v", statuses)
+	}
+	for _, st := range statuses {
+		if st.State != goose.StateApplied {
+			t.Fatalf("expected migration %+v to be applied", st)
+		}
 	}
 
 	// Verify Down -> Up round-trip cleanly drops and recreates tables.
@@ -110,14 +115,12 @@ func TestMigrate_Integration(t *testing.T) {
 		t.Fatalf("re-MigrateUp applied %d migrations, want 1", len(reapplied))
 	}
 
-	const (
-		userA  = "01900000-0000-7000-8000-000000000101"
-		userB  = "01900000-0000-7000-8000-000000000102"
-		pageA  = "01900000-0000-7000-8000-000000000201"
-		block0 = "01900000-0000-7000-8000-000000000301"
-		block1 = "01900000-0000-7000-8000-000000000302"
-		blockX = "01900000-0000-7000-8000-000000000399"
-	)
+	userA := mustUUIDv7(t)
+	userB := mustUUIDv7(t)
+	pageA := mustUUIDv7(t)
+	block0 := mustUUIDv7(t)
+	block1 := mustUUIDv7(t)
+	blockX := mustUUIDv7(t)
 
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
