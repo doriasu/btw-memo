@@ -1,0 +1,76 @@
+import {
+	type QueryClient,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from '@tanstack/react-query';
+import type { PageDetail, PageSummary } from '#/lib/api/client';
+import { createPage, getPage, listPages } from '#/lib/api/pages';
+import { deriveTitleLine } from '#/lib/blocks';
+
+export const pageKeys = {
+	all: ['pages'] as const,
+	lists: () => [...pageKeys.all, 'list'] as const,
+	detail: (pageId: string) => [...pageKeys.all, 'detail', pageId] as const,
+};
+
+function comparePageSummaries(a: PageSummary, b: PageSummary): number {
+	if (a.pinned !== b.pinned) {
+		return a.pinned ? -1 : 1;
+	}
+	const updatedDiff = Date.parse(b.updated_at) - Date.parse(a.updated_at);
+	if (updatedDiff !== 0) {
+		return updatedDiff;
+	}
+	return b.id.localeCompare(a.id);
+}
+
+export function pageDetailToSummary(detail: PageDetail): PageSummary {
+	return {
+		id: detail.id,
+		pinned: detail.pinned,
+		title_line: deriveTitleLine(detail.blocks[0]?.text ?? ''),
+		created_at: detail.created_at,
+		updated_at: detail.updated_at,
+	};
+}
+
+export function upsertPageSummaryInCache(
+	queryClient: QueryClient,
+	summary: PageSummary,
+): void {
+	queryClient.setQueryData<PageSummary[]>(pageKeys.lists(), (prev) => {
+		if (!prev) {
+			return [summary];
+		}
+		return [...prev.filter((item) => item.id !== summary.id), summary].sort(
+			comparePageSummaries,
+		);
+	});
+}
+
+export function usePagesQuery() {
+	return useQuery({
+		queryKey: pageKeys.lists(),
+		queryFn: ({ signal }) => listPages(signal),
+	});
+}
+
+export function usePageQuery(pageId: string) {
+	return useQuery({
+		queryKey: pageKeys.detail(pageId),
+		queryFn: ({ signal }) => getPage(pageId, signal),
+		enabled: pageId.length > 0,
+	});
+}
+
+export function useCreatePageMutation() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: () => createPage(),
+		onSuccess(detail) {
+			queryClient.setQueryData<PageDetail>(pageKeys.detail(detail.id), detail);
+			upsertPageSummaryInCache(queryClient, pageDetailToSummary(detail));
+		},
+	});
+}
