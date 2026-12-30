@@ -15,6 +15,7 @@ import {
 	listPages,
 	syncPageBlocks,
 } from '#/lib/api/pages';
+import { deriveTitleLine } from '#/lib/blocks';
 
 export const pageKeys = {
 	all: ['pages'] as const,
@@ -33,19 +34,11 @@ function comparePageSummaries(a: PageSummary, b: PageSummary): number {
 	return b.id.localeCompare(a.id);
 }
 
-export function deriveTitleLineFromBlocks(
-	blocks: readonly { text: string }[],
-): string {
-	const firstText = blocks[0]?.text ?? '';
-	const firstLine = firstText.split(/\r\n?|\n/, 1)[0] ?? '';
-	return Array.from(firstLine).slice(0, 200).join('');
-}
-
 export function pageDetailToSummary(detail: PageDetail): PageSummary {
 	return {
 		id: detail.id,
 		pinned: detail.pinned,
-		title_line: deriveTitleLineFromBlocks(detail.blocks),
+		title_line: deriveTitleLine(detail.blocks[0]?.text ?? ''),
 		created_at: detail.created_at,
 		updated_at: detail.updated_at,
 	};
