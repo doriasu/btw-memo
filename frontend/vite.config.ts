@@ -9,7 +9,15 @@ const apiProxyTarget =
 
 const config = defineConfig({
 	resolve: { tsconfigPaths: true },
-	plugins: [tailwindcss(), tanstackStart(), viteReact()],
+	plugins: [
+		tailwindcss(),
+		tanstackStart(),
+		viteReact({
+			compiler: {
+				reportDiagnostics: true,
+			},
+		}),
+	],
 	server: {
 		proxy: {
 			'/api': {
