@@ -476,11 +476,11 @@ Clerk の `user.created` Webhook だけに頼ると、サインアップ直後�
 #### Phase 1: DB 作成 ＋ Go の最小 CRUD（ダミーユーザー固定）
 **ゴール**: `btw` なしの「普通の複数ページメモ帳」を支える最小バックエンドを `goose` ＋ `sqlc` 土台ごと作る。
 
-- [ ] `goose` ＋ `sqlc` 環境を整備（`mise.toml` に `sqlc` `1.28+` 追加、`backend/sqlc.yaml`、`backend/cmd/migrate`［`DIRECT_DATABASE_URL` 優先・未設定時 `DATABASE_URL` フォールバック］、`backend/internal/db/migrate.go`［`goose.NewProvider` ＋ `stdlib.OpenDBFromPool`］、`Makefile` に `db-migrate` / `sqlc` / テスト DB `btw_memo_test` 冪等作成＆分離）
-- [ ] `backend/db/migrations/00001_init.sql` に最小 3 テーブル（`users` / `pages` / `blocks`）を作成し、Docker 内 `pg_dump`（`\restrict` 除外＋一時ファイル経由置換）で `backend/db/schema.sql` をダンプ（[6.1 本番 DB スキーマ](#61-本番-db-スキーマpostgresql-17--goose--sqlc)）
-- [ ] Go にダミー認証ミドルウェアを追加（常に固定 UUIDv7 `01900000-0000-7000-8000-000000000001` を `ctx.UserID` へ注入、初回起動時に `users` へ冪等シード ※マイグレーション SQL には書かない）
-- [ ] `sqlc` 生成コード（`internal/db/sqlcgen`）を包む `userId` 束縛リポジトリ（`NewUserRepo(pool, userID)`、`withTx` / `withPageWriteTx` 共通ヘルパー付き）を作成
-- [ ] 最小 API 4 本を実装（1 ページ `N >= 1` ブロック不変条件・新規ブロック Go 側 UUIDv7 採番・未知 ID 拒否・ID 維持の差分同期を遵守）：
+- [x] `goose` ＋ `sqlc` 環境を整備（`mise.toml` に `sqlc` `1.28+` 追加、`backend/sqlc.yaml`、`backend/cmd/migrate`［`DIRECT_DATABASE_URL` 優先・未設定時 `DATABASE_URL` フォールバック］、`backend/internal/db/migrate.go`［`goose.NewProvider` ＋ `stdlib.OpenDBFromPool`］、`Makefile` に `db-migrate` / `sqlc` / テスト DB `btw_memo_test` 冪等作成＆分離）
+- [x] `backend/db/migrations/00001_init.sql` に最小 3 テーブル（`users` / `pages` / `blocks`）を作成し、Docker 内 `pg_dump`（`\restrict` 除外＋一時ファイル経由置換）で `backend/db/schema.sql` をダンプ（[6.1 本番 DB スキーマ](#61-本番-db-スキーマpostgresql-17--goose--sqlc)）
+- [x] Go にダミー認証ミドルウェアを追加（常に固定 UUIDv7 `01900000-0000-7000-8000-000000000001` を `ctx.UserID` へ注入、初回起動時に `users` へ冪等シード ※マイグレーション SQL には書かない）
+- [x] `sqlc` 生成コード（`internal/db/sqlcgen`）を包む `userId` 束縛リポジトリ（`NewUserRepo(pool, userID)`、`withTx` / `withPageWriteTx` 共通ヘルパー付き）を作成
+- [x] 最小 API 4 本を実装（1 ページ `N >= 1` ブロック不変条件・新規ブロック Go 側 UUIDv7 採番・未知 ID 拒否・ID 維持の差分同期を遵守）：
   - `GET /api/pages`（フラット一覧：ピン留め・更新順、先頭ブロックの先頭行からタイトル導出）
   - `POST /api/pages`（新ページ＋空の初期ブロック `position = 0` を 1 トランザクションで作成）
   - `GET /api/pages/:pageId`（ページ情報＋配下の `blocks` 一覧を `position ASC` で取得）

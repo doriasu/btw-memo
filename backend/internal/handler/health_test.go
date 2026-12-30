@@ -20,7 +20,7 @@ func (s stubPinger) Ping(context.Context) error {
 }
 
 func TestHealth(t *testing.T) {
-	mux := handler.NewMux(stubPinger{})
+	mux := handler.NewMux(handler.MuxConfig{Pinger: stubPinger{}})
 
 	t.Run("GET /api/health returns ok when DB is reachable", func(t *testing.T) {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/health", nil)
@@ -48,7 +48,7 @@ func TestHealth(t *testing.T) {
 	})
 
 	t.Run("GET /api/health returns 503 when DB ping fails", func(t *testing.T) {
-		failingMux := handler.NewMux(stubPinger{err: errors.New("connection refused")})
+		failingMux := handler.NewMux(handler.MuxConfig{Pinger: stubPinger{err: errors.New("connection refused")}})
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/health", nil)
 		rec := httptest.NewRecorder()
 
@@ -74,7 +74,7 @@ func TestHealth(t *testing.T) {
 	})
 
 	t.Run("GET /api/health returns 503 when DB pinger is nil", func(t *testing.T) {
-		nilMux := handler.NewMux(nil)
+		nilMux := handler.NewMux(handler.MuxConfig{})
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/health", nil)
 		rec := httptest.NewRecorder()
 
