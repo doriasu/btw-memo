@@ -3,9 +3,10 @@ import { useEffect } from 'react';
 import { useEditorHeader } from '#/components/EditorHeaderContext';
 import { MemoEditor } from '#/components/MemoEditor';
 import { useAutoSaveBlocks } from '#/hooks/useAutoSaveBlocks';
+import { useCreateAndOpenPage } from '#/hooks/useCreateAndOpenPage';
 import { ApiError, type PageDetail } from '#/lib/api/client';
 import { deriveTitleLine } from '#/lib/blocks';
-import { useCreatePageMutation, usePageQuery } from '#/lib/query/pages';
+import { usePageQuery } from '#/lib/query/pages';
 
 export const Route = createFileRoute('/pages/$pageId')({
 	component: PageDetailRoute,
@@ -53,7 +54,7 @@ function PageDetailRoute() {
 	const navigate = useNavigate();
 	const { setHeader } = useEditorHeader();
 	const pageQuery = usePageQuery(pageId);
-	const createPageMutation = useCreatePageMutation();
+	const { createAndOpen, isCreating } = useCreateAndOpenPage();
 
 	useEffect(() => {
 		if (pageQuery.isPending) {
@@ -74,20 +75,6 @@ function PageDetailRoute() {
 			});
 		}
 	}, [pageId, pageQuery.isPending, pageQuery.isError, setHeader]);
-
-	const handleCreatePage = () => {
-		if (createPageMutation.isPending) {
-			return;
-		}
-		createPageMutation.mutate(undefined, {
-			onSuccess(detail) {
-				void navigate({
-					to: '/pages/$pageId',
-					params: { pageId: detail.id },
-				});
-			},
-		});
-	};
 
 	if (pageQuery.isPending) {
 		return (
@@ -133,8 +120,8 @@ function PageDetailRoute() {
 					)}
 					<button
 						type="button"
-						onClick={handleCreatePage}
-						disabled={createPageMutation.isPending}
+						onClick={createAndOpen}
+						disabled={isCreating}
 						className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-neutral-800 disabled:opacity-50"
 					>
 						新しいメモを作成

@@ -130,8 +130,13 @@ function SidebarContent({
 	);
 }
 
-export function PageSidebar(props: PageSidebarProps) {
-	const { desktopOpen, mobileOpen, onCloseMobile, onSelectPage } = props;
+export function PageSidebar({
+	desktopOpen,
+	mobileOpen,
+	onCloseMobile,
+	...contentProps
+}: PageSidebarProps) {
+	const { onSelectPage, onCreatePage } = contentProps;
 
 	useEffect(() => {
 		if (!mobileOpen) {
@@ -152,7 +157,7 @@ export function PageSidebar(props: PageSidebarProps) {
 	};
 
 	const handleCreateFromMobile = () => {
-		props.onCreatePage();
+		onCreatePage();
 		onCloseMobile();
 	};
 
@@ -165,7 +170,7 @@ export function PageSidebar(props: PageSidebarProps) {
 					data-testid="desktop-sidebar"
 					className="hidden h-full w-64 shrink-0 border-r border-neutral-200 xl:block"
 				>
-					<SidebarContent {...props} />
+					<SidebarContent {...contentProps} />
 				</aside>
 			)}
 
@@ -186,7 +191,7 @@ export function PageSidebar(props: PageSidebarProps) {
 					/>
 					<aside className="relative z-10 h-full w-72 max-w-[85vw] border-r border-neutral-200 bg-neutral-50 shadow-xl">
 						<SidebarContent
-							{...props}
+							{...contentProps}
 							onSelectPage={handleSelectFromMobile}
 							onCreatePage={handleCreateFromMobile}
 						/>

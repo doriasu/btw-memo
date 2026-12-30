@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useCallback, useState } from 'react';
-import { useCreatePageMutation, usePagesQuery } from '#/lib/query/pages';
+import { useCreateAndOpenPage } from '#/hooks/useCreateAndOpenPage';
+import { usePagesQuery } from '#/lib/query/pages';
 import { EditorHeaderProvider, useEditorHeader } from './EditorHeaderContext';
 import { PageSidebar } from './PageSidebar';
 import { SaveStatusIndicator } from './SaveStatusIndicator';
@@ -9,7 +10,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
 	const navigate = useNavigate();
 	const { header } = useEditorHeader();
 	const pagesQuery = usePagesQuery();
-	const createPageMutation = useCreatePageMutation();
+	const { createAndOpen, isCreating } = useCreateAndOpenPage();
 
 	const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
 	const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -23,20 +24,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
 		},
 		[navigate],
 	);
-
-	const handleCreatePage = useCallback(() => {
-		if (createPageMutation.isPending) {
-			return;
-		}
-		createPageMutation.mutate(undefined, {
-			onSuccess(detail) {
-				void navigate({
-					to: '/pages/$pageId',
-					params: { pageId: detail.id },
-				});
-			},
-		});
-	}, [createPageMutation, navigate]);
 
 	const handleCloseMobile = useCallback(() => {
 		setMobileDrawerOpen(false);
@@ -120,12 +107,12 @@ function AppShellInner({ children }: { children: ReactNode }) {
 					isLoading={pagesQuery.isPending}
 					isError={pagesQuery.isError}
 					activePageId={header.pageId}
-					isCreating={createPageMutation.isPending}
+					isCreating={isCreating}
 					desktopOpen={desktopSidebarOpen}
 					mobileOpen={mobileDrawerOpen}
 					onCloseMobile={handleCloseMobile}
 					onSelectPage={handleSelectPage}
-					onCreatePage={handleCreatePage}
+					onCreatePage={createAndOpen}
 					onRetryLoad={() => void pagesQuery.refetch()}
 				/>
 

@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { useEditorHeader } from '#/components/EditorHeaderContext';
-import { useCreatePageMutation, usePagesQuery } from '#/lib/query/pages';
+import { useCreateAndOpenPage } from '#/hooks/useCreateAndOpenPage';
+import { usePagesQuery } from '#/lib/query/pages';
 
 export const Route = createFileRoute('/')({ component: HomeIndex });
 
@@ -9,7 +10,11 @@ function HomeIndex() {
 	const navigate = useNavigate();
 	const { resetHeader } = useEditorHeader();
 	const pagesQuery = usePagesQuery();
-	const createPageMutation = useCreatePageMutation();
+	const {
+		createAndOpen,
+		isCreating,
+		isError: isCreateError,
+	} = useCreateAndOpenPage();
 
 	useEffect(() => {
 		resetHeader();
@@ -27,20 +32,6 @@ function HomeIndex() {
 			replace: true,
 		});
 	}, [latestPageId, navigate]);
-
-	const handleCreatePage = () => {
-		if (createPageMutation.isPending) {
-			return;
-		}
-		createPageMutation.mutate(undefined, {
-			onSuccess(detail) {
-				void navigate({
-					to: '/pages/$pageId',
-					params: { pageId: detail.id },
-				});
-			},
-		});
-	};
 
 	if (pagesQuery.isPending || latestPageId) {
 		return (
@@ -86,17 +77,15 @@ function HomeIndex() {
 			</div>
 			<button
 				type="button"
-				onClick={handleCreatePage}
-				disabled={createPageMutation.isPending}
+				onClick={createAndOpen}
+				disabled={isCreating}
 				data-testid="empty-create-page-button"
 				className="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-neutral-800 disabled:opacity-50"
 			>
 				<span aria-hidden="true">＋</span>
-				<span>
-					{createPageMutation.isPending ? '作成中…' : '新しいメモを作成'}
-				</span>
+				<span>{isCreating ? '作成中…' : '新しいメモを作成'}</span>
 			</button>
-			{createPageMutation.isError && (
+			{isCreateError && (
 				<p className="text-xs text-red-700">
 					メモの作成に失敗しました。もう一度お試しください。
 				</p>

@@ -6,6 +6,16 @@ interface SaveStatusIndicatorProps {
 	onRetry: (() => void) | null;
 }
 
+const STATUS_DISPLAY: Record<
+	Exclude<SaveStatus, 'error'>,
+	{ dotClass: string; label: string }
+> = {
+	idle: { dotClass: 'bg-emerald-500', label: '保存済み' },
+	saved: { dotClass: 'bg-emerald-500', label: '保存済み' },
+	saving: { dotClass: 'bg-amber-500 animate-pulse', label: '保存中…' },
+	dirty: { dotClass: 'bg-neutral-400', label: '未保存' },
+};
+
 export function SaveStatusIndicator({
 	status,
 	errorMessage,
@@ -38,15 +48,7 @@ export function SaveStatusIndicator({
 		);
 	}
 
-	let dotClass = 'bg-emerald-500';
-	let label = '保存済み';
-	if (status === 'saving') {
-		dotClass = 'bg-amber-500 animate-pulse';
-		label = '保存中…';
-	} else if (status === 'dirty') {
-		dotClass = 'bg-neutral-400';
-		label = '未保存';
-	}
+	const { dotClass, label } = STATUS_DISPLAY[status];
 
 	return (
 		<output
