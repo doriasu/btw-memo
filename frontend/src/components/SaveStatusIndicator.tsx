@@ -6,50 +6,7 @@ interface SaveStatusIndicatorProps {
 	onRetry: (() => void) | null;
 }
 
-const STATUS_DISPLAY: Record<
-	Exclude<SaveStatus, 'error'>,
-	{ dotClass: string; label: string }
-> = {
-	idle: { dotClass: 'bg-emerald-500', label: '保存済み' },
-	saved: { dotClass: 'bg-emerald-500', label: '保存済み' },
-	saving: { dotClass: 'bg-amber-500 animate-pulse', label: '保存中…' },
-	dirty: { dotClass: 'bg-neutral-400', label: '未保存' },
-};
-
-export function SaveStatusIndicator({
-	status,
-	errorMessage,
-	onRetry,
-}: SaveStatusIndicatorProps) {
-	if (status === null) {
-		return null;
-	}
-
-	if (status === 'error') {
-		return (
-			<output
-				className="flex shrink-0 items-center gap-2 text-xs text-red-700"
-				data-testid="save-status"
-				aria-live="polite"
-			>
-				<span className="hidden sm:inline" title={errorMessage ?? undefined}>
-					保存エラー
-				</span>
-				{onRetry && (
-					<button
-						type="button"
-						onClick={onRetry}
-						className="inline-flex min-h-9 items-center rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100"
-					>
-						再試行
-					</button>
-				)}
-			</output>
-		);
-	}
-
-	const { dotClass, label } = STATUS_DISPLAY[status];
-
+function StatusBadge({ dotClass, label }: { dotClass: string; label: string }) {
 	return (
 		<output
 			className="flex shrink-0 items-center gap-1.5 text-xs text-neutral-500"
@@ -60,4 +17,47 @@ export function SaveStatusIndicator({
 			<span>{label}</span>
 		</output>
 	);
+}
+
+export function SaveStatusIndicator({
+	status,
+	errorMessage,
+	onRetry,
+}: SaveStatusIndicatorProps) {
+	if (status === null) {
+		return null;
+	}
+
+	switch (status) {
+		case 'error':
+			return (
+				<output
+					className="flex shrink-0 items-center gap-2 text-xs text-red-700"
+					data-testid="save-status"
+					aria-live="polite"
+				>
+					<span className="hidden sm:inline" title={errorMessage ?? undefined}>
+						保存エラー
+					</span>
+					{onRetry && (
+						<button
+							type="button"
+							onClick={onRetry}
+							className="inline-flex min-h-9 items-center rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100"
+						>
+							再試行
+						</button>
+					)}
+				</output>
+			);
+		case 'saving':
+			return (
+				<StatusBadge dotClass="bg-amber-500 animate-pulse" label="保存中…" />
+			);
+		case 'dirty':
+			return <StatusBadge dotClass="bg-neutral-400" label="未保存" />;
+		case 'idle':
+		case 'saved':
+			return <StatusBadge dotClass="bg-emerald-500" label="保存済み" />;
+	}
 }

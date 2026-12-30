@@ -104,8 +104,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
 			<div className="flex min-h-0 flex-1 overflow-hidden">
 				<PageSidebar
 					pages={pagesQuery.data ?? []}
-					isLoading={pagesQuery.isPending}
-					isError={pagesQuery.isError}
+					status={pagesQuery.status}
 					activePageId={header.pageId}
 					isCreating={isCreating}
 					desktopOpen={desktopSidebarOpen}
