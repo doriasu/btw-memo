@@ -76,11 +76,11 @@ sql:
               import: "github.com/google/uuid"
               type: "UUID"
               pointer: true
-          - db_type: "pg_catalog.timestamptz"
+          - db_type: "timestamptz"
             go_type:
               import: "time"
               type: "Time"
-          - db_type: "pg_catalog.timestamptz"
+          - db_type: "timestamptz"
             nullable: true
             go_type:
               import: "time"
@@ -89,7 +89,7 @@ sql:
 ```
 
 - `pgx/v5` の `pgtype.UUIDCodec` は `uuid.UUID` および `*uuid.UUID` をバイナリ形式でネイティブサポートするため、NULL 可 UUID は `uuid.NullUUID` ではなく `*uuid.UUID`（`pointer: true`）を採用する。
-- `pg_catalog.timestamptz` も `nullable: false`（`time.Time`）と `nullable: true`（`*time.Time`）の双方を定義し、`emit_pointers_for_null_types: true` と合わせて生成コードから `pgtype.*` を排除する。
+- `timestamptz` も `nullable: false`（`time.Time`）と `nullable: true`（`*time.Time`）の双方を定義し、`emit_pointers_for_null_types: true` と合わせて生成コードから `pgtype.*` を排除する。
 - `sqlc` は `goose` 形式（`-- +goose Up` / `-- +goose Down`）のマイグレーションファイルをそのままスキーマとして解釈する。
 - 生成コード `internal/db/sqlcgen` はハンドラから直接呼ばず、必ず `internal/repo` の `NewUserRepo(pool, userID)` 経由で利用する。すべての業務クエリは先頭パラメータ `$1` に `user_id` を必須とする。
 - `SET CONSTRAINTS uq_blocks_user_page_position DEFERRED` のようなセッション／トランザクション制御文は `db/queries/*.sql` に置かず、`internal/repo` から `tx.Exec(...)` で直接発行する（`sqlc` パーサ非対応によるエラー回避）。
