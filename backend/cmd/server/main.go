@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"btw-memo/backend/internal/auth"
 	"btw-memo/backend/internal/db"
 	"btw-memo/backend/internal/handler"
 )
@@ -50,14 +51,22 @@ func run(logger *slog.Logger) error {
 
 	logger.Info("connected to PostgreSQL")
 
+	if err := auth.EnsureDummyUser(dbCtx, pool); err != nil {
+		return fmt.Errorf("seed dummy user: %w", err)
+	}
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
 
 	srv := &http.Server{
-		Addr:              ":" + port,
-		Handler:           handler.NewMux(pool),
+		Addr: ":" + port,
+		Handler: handler.NewMux(handler.MuxConfig{
+			Pinger:         pool,
+			PageStore:      handler.NewPoolPageStoreFactory(pool),
+			AuthMiddleware: auth.NewDummyMiddleware(),
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

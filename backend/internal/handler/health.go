@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"btw-memo/backend/internal/auth"
 )
 
 const healthPingTimeout = 5 * time.Second
@@ -15,14 +17,26 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
+// MuxConfig configures dependencies for the HTTP router.
+type MuxConfig struct {
+	Pinger         Pinger
+	PageStore      PageStoreFactory
+	AuthMiddleware auth.Middleware
+}
+
 type healthResponse struct {
 	OK bool `json:"ok"`
 }
 
 // NewMux constructs the application's HTTP request multiplexer.
-func NewMux(db Pinger) *http.ServeMux {
+func NewMux(cfg MuxConfig) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", newHealthHandler(db))
+	mux.HandleFunc("GET /api/health", newHealthHandler(cfg.Pinger))
+
+	if cfg.PageStore != nil {
+		registerPageRoutes(mux, cfg.PageStore, cfg.AuthMiddleware)
+	}
+
 	return mux
 }
 
