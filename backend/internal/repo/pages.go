@@ -36,10 +36,30 @@ type Block struct {
 	UpdatedAt time.Time
 }
 
-// PageDetail represents a page together with its ordered blocks.
+// BtwLink represents a direct btw branch edge from a parent page to a child btw page.
+type BtwLink struct {
+	ID             uuid.UUID
+	ParentPageID   uuid.UUID
+	ParentBlockID  *uuid.UUID
+	ChildPageID    uuid.UUID
+	ChildTitleLine string
+	ChildBtwCount  int32
+	AnchorQuote    string
+	CreatedAt      time.Time
+}
+
+// PageAncestor represents an ancestor page on the path from root to immediate parent.
+type PageAncestor struct {
+	ID        uuid.UUID
+	TitleLine string
+}
+
+// PageDetail represents a page together with its ordered blocks, child btw links, and ancestors.
 type PageDetail struct {
 	Page
-	Blocks []Block
+	Blocks    []Block
+	BtwLinks  []BtwLink
+	Ancestors []PageAncestor
 }
 
 // BlockSyncInput represents a desired block state in SyncPageBlocks.
@@ -114,8 +134,10 @@ func (r *UserRepo) CreatePage(ctx context.Context) (PageDetail, error) {
 		}
 
 		detail = PageDetail{
-			Page:   mapPage(page),
-			Blocks: []Block{mapBlock(block)},
+			Page:      mapPage(page),
+			Blocks:    []Block{mapBlock(block)},
+			BtwLinks:  []BtwLink{},
+			Ancestors: []PageAncestor{},
 		}
 		return nil
 	})
@@ -143,18 +165,11 @@ func (r *UserRepo) GetPage(ctx context.Context, pageID uuid.UUID) (PageDetail, e
 			return fmt.Errorf("get page: %w", err)
 		}
 
-		blocks, err := q.ListBlocksByPage(ctx, sqlcgen.ListBlocksByPageParams{
-			UserID: r.userID,
-			PageID: pageID,
-		})
+		loaded, err := r.loadPageDetail(ctx, q, page)
 		if err != nil {
-			return fmt.Errorf("list blocks for page: %w", err)
+			return err
 		}
-
-		detail = PageDetail{
-			Page:   mapPage(page),
-			Blocks: mapBlocks(blocks),
-		}
+		detail = loaded
 		return nil
 	})
 	if err != nil {
@@ -257,18 +272,11 @@ func (r *UserRepo) SyncPageBlocks(
 			}
 		}
 
-		blocks, err := q.ListBlocksByPage(ctx, sqlcgen.ListBlocksByPageParams{
-			UserID: r.userID,
-			PageID: pageID,
-		})
+		loaded, err := r.loadPageDetail(ctx, q, page)
 		if err != nil {
-			return fmt.Errorf("reload synced blocks: %w", err)
+			return err
 		}
-
-		detail = PageDetail{
-			Page:   mapPage(page),
-			Blocks: mapBlocks(blocks),
-		}
+		detail = loaded
 		return nil
 	})
 	if err != nil {
@@ -276,6 +284,46 @@ func (r *UserRepo) SyncPageBlocks(
 	}
 
 	return detail, nil
+}
+
+// DeletePage locks the target page FOR UPDATE, detaches incoming/outgoing btw_links,
+// and deletes the page in one transaction. Any child btw pages remain intact as top-level pages.
+// Returns ErrNotFound when the page does not exist or belongs to another user.
+func (r *UserRepo) DeletePage(ctx context.Context, pageID uuid.UUID) error {
+	if pageID == uuid.Nil {
+		return fmt.Errorf("%w: page id must not be nil UUID", ErrInvalidInput)
+	}
+
+	return r.withTx(ctx, false, func(_ pgx.Tx, q *sqlcgen.Queries) error {
+		if _, err := q.LockPageForDelete(ctx, sqlcgen.LockPageForDeleteParams{
+			UserID: r.userID,
+			ID:     pageID,
+		}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("lock page for delete: %w", err)
+		}
+
+		if err := q.DeleteBtwLinksByPage(ctx, sqlcgen.DeleteBtwLinksByPageParams{
+			UserID: r.userID,
+			PageID: pageID,
+		}); err != nil {
+			return fmt.Errorf("delete btw links for page: %w", err)
+		}
+
+		deleted, err := q.DeletePage(ctx, sqlcgen.DeletePageParams{
+			UserID: r.userID,
+			ID:     pageID,
+		})
+		if err != nil {
+			return fmt.Errorf("delete page: %w", err)
+		}
+		if deleted == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 func validateBlockSyncInputs(inputs []BlockSyncInput) (map[uuid.UUID]struct{}, error) {
@@ -336,4 +384,69 @@ func mapBlocks(rows []sqlcgen.Block) []Block {
 		blocks = append(blocks, mapBlock(b))
 	}
 	return blocks
+}
+
+func mapBtwLinks(rows []sqlcgen.ListBtwLinksByParentPageRow) []BtwLink {
+	links := make([]BtwLink, 0, len(rows))
+	for _, row := range rows {
+		links = append(links, BtwLink{
+			ID:             row.ID,
+			ParentPageID:   row.ParentPageID,
+			ParentBlockID:  row.ParentBlockID,
+			ChildPageID:    row.ChildPageID,
+			ChildTitleLine: row.ChildTitleLine,
+			ChildBtwCount:  row.ChildBtwCount,
+			AnchorQuote:    row.AnchorQuote,
+			CreatedAt:      row.CreatedAt,
+		})
+	}
+	return links
+}
+
+func mapPageAncestors(rows []sqlcgen.ListPageAncestorsRow) []PageAncestor {
+	ancestors := make([]PageAncestor, 0, len(rows))
+	for _, row := range rows {
+		ancestors = append(ancestors, PageAncestor{
+			ID:        row.ID,
+			TitleLine: row.TitleLine,
+		})
+	}
+	return ancestors
+}
+
+func (r *UserRepo) loadPageDetail(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	page sqlcgen.Page,
+) (PageDetail, error) {
+	blocks, err := q.ListBlocksByPage(ctx, sqlcgen.ListBlocksByPageParams{
+		UserID: r.userID,
+		PageID: page.ID,
+	})
+	if err != nil {
+		return PageDetail{}, fmt.Errorf("list blocks for page: %w", err)
+	}
+
+	linkRows, err := q.ListBtwLinksByParentPage(ctx, sqlcgen.ListBtwLinksByParentPageParams{
+		UserID:       r.userID,
+		ParentPageID: page.ID,
+	})
+	if err != nil {
+		return PageDetail{}, fmt.Errorf("list btw links for page: %w", err)
+	}
+
+	ancestorRows, err := q.ListPageAncestors(ctx, sqlcgen.ListPageAncestorsParams{
+		UserID: r.userID,
+		PageID: page.ID,
+	})
+	if err != nil {
+		return PageDetail{}, fmt.Errorf("list ancestors for page: %w", err)
+	}
+
+	return PageDetail{
+		Page:      mapPage(page),
+		Blocks:    mapBlocks(blocks),
+		BtwLinks:  mapBtwLinks(linkRows),
+		Ancestors: mapPageAncestors(ancestorRows),
+	}, nil
 }
