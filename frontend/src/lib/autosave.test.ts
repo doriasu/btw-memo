@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageDetail, SyncBlockRequestItem } from '#/lib/api/client';
-import { type AutoSaveSnapshot, PageAutoSaver } from './autosave';
+import { type AutoSaveSnapshot, createPageAutoSaver } from './autosave';
 
 const PAGE_ID = '01900000-0000-7000-8000-000000000100';
 const INITIAL_BLOCK_ID = '01900000-0000-7000-8000-000000000101';
@@ -43,7 +43,7 @@ describe('PageAutoSaver', () => {
 
 	it('does not trigger PUT when text has no changes', async () => {
 		const onSave = vi.fn();
-		const saver = new PageAutoSaver({
+		const saver = createPageAutoSaver({
 			pageId: PAGE_ID,
 			initialBlocks: [{ id: INITIAL_BLOCK_ID, position: 0, text: 'hello' }],
 			onSave,
@@ -58,7 +58,7 @@ describe('PageAutoSaver', () => {
 
 	it('debounces saves and cancels if user reverts back to committed text', async () => {
 		const onSave = vi.fn();
-		const saver = new PageAutoSaver({
+		const saver = createPageAutoSaver({
 			pageId: PAGE_ID,
 			initialBlocks: [{ id: INITIAL_BLOCK_ID, position: 0, text: 'hello' }],
 			debounceMs: 450,
@@ -87,7 +87,7 @@ describe('PageAutoSaver', () => {
 					})),
 				),
 		);
-		const saver = new PageAutoSaver({
+		const saver = createPageAutoSaver({
 			pageId: PAGE_ID,
 			initialBlocks: [{ id: INITIAL_BLOCK_ID, position: 0, text: '' }],
 			debounceMs: 450,
@@ -127,7 +127,7 @@ describe('PageAutoSaver', () => {
 			},
 		);
 
-		const saver = new PageAutoSaver({
+		const saver = createPageAutoSaver({
 			pageId: PAGE_ID,
 			initialBlocks: [{ id: INITIAL_BLOCK_ID, position: 0, text: 'line1' }],
 			debounceMs: 450,
@@ -183,7 +183,7 @@ describe('PageAutoSaver', () => {
 				),
 		);
 
-		const saver = new PageAutoSaver({
+		const saver = createPageAutoSaver({
 			pageId: PAGE_ID,
 			initialBlocks: [{ id: INITIAL_BLOCK_ID, position: 0, text: 'before' }],
 			debounceMs: 450,
@@ -219,7 +219,7 @@ describe('PageAutoSaver', () => {
 			},
 		);
 
-		const saver = new PageAutoSaver({
+		const saver = createPageAutoSaver({
 			pageId: PAGE_ID,
 			initialBlocks: [{ id: INITIAL_BLOCK_ID, position: 0, text: '' }],
 			debounceMs: 450,

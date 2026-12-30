@@ -4,7 +4,8 @@ import type { PageDetail } from '#/lib/api/client';
 import { syncPageBlocks } from '#/lib/api/pages';
 import {
 	type AutoSaveSnapshot,
-	PageAutoSaver,
+	createPageAutoSaver,
+	type PageAutoSaver,
 	type SaveStatus,
 } from '#/lib/autosave';
 import { blocksToText, type CommittedBlock } from '#/lib/blocks';
@@ -22,7 +23,6 @@ export interface UseAutoSaveBlocksResult {
 	handleCompositionStart: () => void;
 	handleCompositionEnd: (currentText: string) => void;
 	retry: () => void;
-	flush: () => Promise<void>;
 }
 
 /**
@@ -41,35 +41,35 @@ export function useAutoSaveBlocks(page: PageDetail): UseAutoSaveBlocksResult {
 	});
 
 	const committedBlocksRef = useRef<CommittedBlock[]>(
-		page.blocks.map((b) => ({
-			id: b.id,
-			position: b.position,
-			text: b.text,
+		page.blocks.map(({ id, position, text: blockText }) => ({
+			id,
+			position,
+			text: blockText,
 		})),
 	);
 	const draftTextRef = useRef(initialText);
 	const saverRef = useRef<PageAutoSaver | null>(null);
 
 	useEffect(() => {
-		const saver = new PageAutoSaver({
+		const saver = createPageAutoSaver({
 			pageId: page.id,
 			initialBlocks: committedBlocksRef.current,
 			onSave: (pageId, blocks) => syncPageBlocks(pageId, blocks),
 			onSaved: (detail) => {
-				committedBlocksRef.current = detail.blocks.map((b) => ({
-					id: b.id,
-					position: b.position,
-					text: b.text,
-				}));
+				committedBlocksRef.current = detail.blocks.map(
+					({ id, position, text: blockText }) => ({
+						id,
+						position,
+						text: blockText,
+					}),
+				);
 				queryClient.setQueryData<PageDetail>(
 					pageKeys.detail(detail.id),
 					detail,
 				);
 				upsertPageSummaryInCache(queryClient, pageDetailToSummary(detail));
 			},
-			onStatusChange: (nextSnapshot) => {
-				setSnapshot(nextSnapshot);
-			},
+			onStatusChange: setSnapshot,
 		});
 
 		saverRef.current = saver;
@@ -94,9 +94,7 @@ export function useAutoSaveBlocks(page: PageDetail): UseAutoSaveBlocksResult {
 		};
 
 		window.addEventListener('beforeunload', handleBeforeUnload);
-		return () => {
-			window.removeEventListener('beforeunload', handleBeforeUnload);
-		};
+		return () => window.removeEventListener('beforeunload', handleBeforeUnload);
 	}, []);
 
 	const handleChange = useCallback((nextText: string) => {
@@ -120,10 +118,6 @@ export function useAutoSaveBlocks(page: PageDetail): UseAutoSaveBlocksResult {
 		void saverRef.current?.retry();
 	}, []);
 
-	const flush = useCallback(() => {
-		return saverRef.current?.saveNow() ?? Promise.resolve();
-	}, []);
-
 	return {
 		text,
 		status: snapshot.status,
@@ -132,6 +126,5 @@ export function useAutoSaveBlocks(page: PageDetail): UseAutoSaveBlocksResult {
 		handleCompositionStart,
 		handleCompositionEnd,
 		retry,
-		flush,
 	};
 }

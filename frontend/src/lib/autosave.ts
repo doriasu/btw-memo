@@ -3,6 +3,7 @@ import {
 	blocksToText,
 	type CommittedBlock,
 	hasBlockChanges,
+	normalizeLineEndings,
 	reconcileBlocks,
 } from './blocks';
 
@@ -25,233 +26,201 @@ export interface PageAutoSaverOptions {
 	onStatusChange?: (snapshot: AutoSaveSnapshot) => void;
 }
 
+export interface PageAutoSaver {
+	getSnapshot: () => AutoSaveSnapshot;
+	hasUnsavedWork: () => boolean;
+	updateText: (nextText: string) => void;
+	setComposing: (composing: boolean) => void;
+	retry: () => Promise<void>;
+	flushOnLeave: () => Promise<void>;
+}
+
 const DEFAULT_DEBOUNCE_MS = 450;
 
 /**
- * Serialized, IME-aware debounced autosave controller for a single page.
- * Guarantees at most one in-flight PUT per page and updates committed block IDs
+ * Creates a serialized, IME-aware debounced autosave controller for a single page.
+ * Ensures at most one in-flight PUT per page and updates committed block IDs
  * from server responses without ever overwriting the user's live draft text.
  */
-export class PageAutoSaver {
-	private readonly pageId: string;
-	private readonly debounceMs: number;
-	private readonly onSave: PageAutoSaverOptions['onSave'];
-	private readonly onSaved?: PageAutoSaverOptions['onSaved'];
-	private readonly onStatusChange?: PageAutoSaverOptions['onStatusChange'];
+export function createPageAutoSaver({
+	pageId,
+	initialBlocks,
+	debounceMs = DEFAULT_DEBOUNCE_MS,
+	onSave,
+	onSaved,
+	onStatusChange,
+}: PageAutoSaverOptions): PageAutoSaver {
+	let committedBlocks: CommittedBlock[] = initialBlocks.map((b) => ({ ...b }));
+	let committedText = blocksToText(committedBlocks);
+	let draftText = committedText;
 
-	private committedBlocks: CommittedBlock[];
-	private draftText: string;
-	private status: SaveStatus = 'idle';
-	private errorMessage: string | null = null;
-	private isComposing = false;
-	private inFlight = false;
-	private flushRequestedDuringInFlight = false;
-	private timerId: ReturnType<typeof setTimeout> | null = null;
-	private disposed = false;
-	private hasEverSaved = false;
-	private activeSavePromise: Promise<void> | null = null;
+	let status: SaveStatus = 'idle';
+	let errorMessage: string | null = null;
+	let isComposing = false;
+	let hasEverSaved = false;
+	let disposed = false;
 
-	constructor(options: PageAutoSaverOptions) {
-		this.pageId = options.pageId;
-		this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
-		this.onSave = options.onSave;
-		this.onSaved = options.onSaved;
-		this.onStatusChange = options.onStatusChange;
-		this.committedBlocks = options.initialBlocks.map((b) => ({ ...b }));
-		this.draftText = blocksToText(this.committedBlocks);
-	}
+	let timerId: ReturnType<typeof setTimeout> | null = null;
+	let activeSave: Promise<void> | null = null;
+	let flushQueued = false;
 
-	getSnapshot(): AutoSaveSnapshot {
-		return {
-			status: this.status,
-			errorMessage: this.errorMessage,
-		};
-	}
+	const isDirty = () => normalizeLineEndings(draftText) !== committedText;
+	const getSnapshot = (): AutoSaveSnapshot => ({ status, errorMessage });
 
-	getCommittedBlocks(): readonly CommittedBlock[] {
-		return this.committedBlocks;
-	}
-
-	hasUnsavedWork(): boolean {
-		if (this.inFlight) {
-			return true;
+	const clearTimer = () => {
+		if (timerId !== null) {
+			clearTimeout(timerId);
+			timerId = null;
 		}
-		const payload = reconcileBlocks(this.committedBlocks, this.draftText);
-		return hasBlockChanges(this.committedBlocks, payload);
-	}
+	};
 
-	updateText(nextText: string): void {
-		if (this.disposed) {
+	const setStatus = (nextStatus: SaveStatus, nextError: string | null) => {
+		if (status === nextStatus && errorMessage === nextError) {
 			return;
 		}
-		this.draftText = nextText;
-		const payload = reconcileBlocks(this.committedBlocks, this.draftText);
-		const dirty = hasBlockChanges(this.committedBlocks, payload);
+		status = nextStatus;
+		errorMessage = nextError;
+		if (!disposed) {
+			onStatusChange?.(getSnapshot());
+		}
+	};
 
-		if (!dirty) {
-			this.clearTimer();
-			if (!this.inFlight) {
-				this.setStatus(this.hasEverSaved ? 'saved' : 'idle', null);
+	const scheduleDebouncedSave = () => {
+		clearTimer();
+		timerId = setTimeout(() => {
+			timerId = null;
+			if (!isComposing && !disposed) {
+				void saveNow();
 			}
-			return;
-		}
+		}, debounceMs);
+	};
 
-		if (!this.inFlight) {
-			this.setStatus('dirty', null);
-		} else {
-			this.errorMessage = null;
-		}
-
-		if (this.isComposing) {
-			this.clearTimer();
-			return;
-		}
-
-		this.scheduleDebouncedSave();
-	}
-
-	setComposing(composing: boolean): void {
-		if (this.disposed || this.isComposing === composing) {
-			return;
-		}
-		this.isComposing = composing;
-		if (composing) {
-			this.clearTimer();
-			return;
-		}
-
-		const payload = reconcileBlocks(this.committedBlocks, this.draftText);
-		if (hasBlockChanges(this.committedBlocks, payload)) {
-			if (!this.inFlight) {
-				this.setStatus('dirty', null);
-				this.scheduleDebouncedSave();
-			}
-		}
-	}
-
-	retry(): Promise<void> {
-		if (this.disposed) {
-			return Promise.resolve();
-		}
-		return this.saveNow();
-	}
-
-	saveNow(): Promise<void> {
-		this.clearTimer();
-		const payload = reconcileBlocks(this.committedBlocks, this.draftText);
-		if (!hasBlockChanges(this.committedBlocks, payload)) {
-			if (!this.inFlight) {
-				this.setStatus(this.hasEverSaved ? 'saved' : 'idle', null);
-			}
-			return this.activeSavePromise ?? Promise.resolve();
-		}
-
-		if (this.inFlight) {
-			this.flushRequestedDuringInFlight = true;
-			return this.activeSavePromise ?? Promise.resolve();
-		}
-
-		const run = this.executeSave(payload);
-		this.activeSavePromise = run;
-		return run;
-	}
-
-	flushOnLeave(): Promise<void> {
-		this.disposed = true;
-		this.clearTimer();
-		this.isComposing = false;
-
-		if (this.inFlight) {
-			this.flushRequestedDuringInFlight = true;
-			return this.activeSavePromise ?? Promise.resolve();
-		}
-
-		const payload = reconcileBlocks(this.committedBlocks, this.draftText);
-		if (!hasBlockChanges(this.committedBlocks, payload)) {
-			return Promise.resolve();
-		}
-
-		const run = this.executeSave(payload);
-		this.activeSavePromise = run;
-		return run;
-	}
-
-	private scheduleDebouncedSave(): void {
-		this.clearTimer();
-		this.timerId = setTimeout(() => {
-			this.timerId = null;
-			if (!this.isComposing && !this.disposed) {
-				void this.saveNow();
-			}
-		}, this.debounceMs);
-	}
-
-	private clearTimer(): void {
-		if (this.timerId !== null) {
-			clearTimeout(this.timerId);
-			this.timerId = null;
-		}
-	}
-
-	private setStatus(status: SaveStatus, errorMessage: string | null): void {
-		if (this.status === status && this.errorMessage === errorMessage) {
-			return;
-		}
-		this.status = status;
-		this.errorMessage = errorMessage;
-		if (!this.disposed) {
-			this.onStatusChange?.(this.getSnapshot());
-		}
-	}
-
-	private async executeSave(payload: SyncBlockRequestItem[]): Promise<void> {
-		this.inFlight = true;
-		this.flushRequestedDuringInFlight = false;
-		this.setStatus('saving', null);
+	const runSave = async (payload: SyncBlockRequestItem[]): Promise<void> => {
+		flushQueued = false;
+		setStatus('saving', null);
 
 		try {
-			const detail = await this.onSave(this.pageId, payload);
-			this.committedBlocks = detail.blocks.map((b) => ({
-				id: b.id,
-				position: b.position,
-				text: b.text,
+			const detail = await onSave(pageId, payload);
+			committedBlocks = detail.blocks.map(({ id, position, text }) => ({
+				id,
+				position,
+				text,
 			}));
-			this.hasEverSaved = true;
-			this.onSaved?.(detail);
-			this.inFlight = false;
+			committedText = blocksToText(committedBlocks);
+			hasEverSaved = true;
+			onSaved?.(detail);
 
-			const remainingPayload = reconcileBlocks(
-				this.committedBlocks,
-				this.draftText,
-			);
-			const stillDirty = hasBlockChanges(
-				this.committedBlocks,
-				remainingPayload,
-			);
+			if (!isDirty()) {
+				activeSave = null;
+				setStatus('saved', null);
+				return;
+			}
 
-			if (stillDirty) {
-				if (this.disposed || this.flushRequestedDuringInFlight) {
-					await this.executeSave(remainingPayload);
+			if (disposed || flushQueued) {
+				const followUp = reconcileBlocks(committedBlocks, draftText);
+				if (hasBlockChanges(committedBlocks, followUp)) {
+					await runSave(followUp);
 					return;
 				}
-				this.setStatus('dirty', null);
-				if (!this.isComposing && this.timerId === null) {
-					this.scheduleDebouncedSave();
+				activeSave = null;
+				setStatus('saved', null);
+				return;
+			}
+
+			activeSave = null;
+			setStatus('dirty', null);
+			if (!isComposing && timerId === null) {
+				scheduleDebouncedSave();
+			}
+		} catch (err) {
+			flushQueued = false;
+			activeSave = null;
+			const message =
+				err instanceof Error ? err.message : 'メモの保存に失敗しました';
+			setStatus('error', message);
+		}
+	};
+
+	const saveNow = (): Promise<void> => {
+		clearTimer();
+		if (!isDirty()) {
+			if (!activeSave) {
+				setStatus(hasEverSaved ? 'saved' : 'idle', null);
+			}
+			return activeSave ?? Promise.resolve();
+		}
+
+		if (activeSave) {
+			flushQueued = true;
+			return activeSave;
+		}
+
+		const payload = reconcileBlocks(committedBlocks, draftText);
+		if (!hasBlockChanges(committedBlocks, payload)) {
+			setStatus(hasEverSaved ? 'saved' : 'idle', null);
+			return Promise.resolve();
+		}
+
+		const promise = runSave(payload).finally(() => {
+			activeSave = null;
+		});
+		activeSave = promise;
+		return promise;
+	};
+
+	return {
+		getSnapshot,
+
+		hasUnsavedWork: () => activeSave !== null || isDirty(),
+
+		updateText(nextText: string) {
+			if (disposed) {
+				return;
+			}
+			draftText = nextText;
+			if (!isDirty()) {
+				clearTimer();
+				if (!activeSave) {
+					setStatus(hasEverSaved ? 'saved' : 'idle', null);
 				}
 				return;
 			}
 
-			this.setStatus('saved', null);
-		} catch (err) {
-			this.inFlight = false;
-			this.flushRequestedDuringInFlight = false;
-			const message =
-				err instanceof Error ? err.message : 'メモの保存に失敗しました';
-			this.setStatus('error', message);
-		} finally {
-			if (!this.inFlight) {
-				this.activeSavePromise = null;
+			if (!activeSave) {
+				setStatus('dirty', null);
+			} else {
+				errorMessage = null;
 			}
-		}
-	}
+
+			if (isComposing) {
+				clearTimer();
+				return;
+			}
+			scheduleDebouncedSave();
+		},
+
+		setComposing(composing: boolean) {
+			if (disposed || isComposing === composing) {
+				return;
+			}
+			isComposing = composing;
+			if (composing) {
+				clearTimer();
+				return;
+			}
+			if (isDirty() && !activeSave) {
+				setStatus('dirty', null);
+				scheduleDebouncedSave();
+			}
+		},
+
+		retry: () => (disposed ? Promise.resolve() : saveNow()),
+
+		flushOnLeave() {
+			disposed = true;
+			isComposing = false;
+			clearTimer();
+			return saveNow();
+		},
+	};
 }
