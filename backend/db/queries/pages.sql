@@ -15,6 +15,12 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) first_block ON TRUE
 WHERE p.user_id = $1
+  AND NOT EXISTS (
+      SELECT 1
+      FROM btw_links bl
+      WHERE bl.user_id = p.user_id
+        AND bl.child_page_id = p.id
+  )
 ORDER BY p.pinned DESC, p.updated_at DESC, p.id DESC;
 
 -- name: CreatePage :one
@@ -32,3 +38,13 @@ UPDATE pages
 SET updated_at = now()
 WHERE user_id = $1 AND id = $2
 RETURNING id, user_id, pinned, created_at, updated_at;
+
+-- name: LockPageForDelete :one
+SELECT id, user_id, pinned, created_at, updated_at
+FROM pages
+WHERE user_id = $1 AND id = $2
+FOR UPDATE;
+
+-- name: DeletePage :execrows
+DELETE FROM pages
+WHERE user_id = $1 AND id = $2;

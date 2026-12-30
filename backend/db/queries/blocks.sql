@@ -30,3 +30,12 @@ DELETE FROM blocks
 WHERE user_id = $1
   AND page_id = $2
   AND id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: BlockExistsInPage :one
+SELECT EXISTS (
+    SELECT 1
+    FROM blocks
+    WHERE user_id = $1
+      AND page_id = $2
+      AND id = $3
+)::boolean;

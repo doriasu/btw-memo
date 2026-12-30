@@ -39,6 +39,22 @@ CREATE TABLE public.blocks (
 
 
 --
+-- Name: btw_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.btw_links (
+    id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    parent_page_id uuid NOT NULL,
+    parent_block_id uuid,
+    child_page_id uuid NOT NULL,
+    anchor_quote text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_btw_links_no_self_loop CHECK ((parent_page_id <> child_page_id))
+);
+
+
+--
 -- Name: pages; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -71,6 +87,14 @@ ALTER TABLE ONLY public.blocks
 
 
 --
+-- Name: btw_links btw_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.btw_links
+    ADD CONSTRAINT btw_links_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: pages pages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -95,6 +119,14 @@ ALTER TABLE ONLY public.blocks
 
 
 --
+-- Name: btw_links uq_btw_links_user_child_page; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.btw_links
+    ADD CONSTRAINT uq_btw_links_user_child_page UNIQUE (user_id, child_page_id);
+
+
+--
 -- Name: pages uq_pages_user_id_id; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -111,6 +143,20 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: idx_btw_links_user_parent_block; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_btw_links_user_parent_block ON public.btw_links USING btree (user_id, parent_page_id, parent_block_id) WHERE (parent_block_id IS NOT NULL);
+
+
+--
+-- Name: idx_btw_links_user_parent_page; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_btw_links_user_parent_page ON public.btw_links USING btree (user_id, parent_page_id, created_at, id);
+
+
+--
 -- Name: idx_pages_user_list; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -123,6 +169,30 @@ CREATE INDEX idx_pages_user_list ON public.pages USING btree (user_id, pinned DE
 
 ALTER TABLE ONLY public.blocks
     ADD CONSTRAINT fk_blocks_page FOREIGN KEY (user_id, page_id) REFERENCES public.pages(user_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: btw_links fk_btw_links_child_page; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.btw_links
+    ADD CONSTRAINT fk_btw_links_child_page FOREIGN KEY (user_id, child_page_id) REFERENCES public.pages(user_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: btw_links fk_btw_links_parent_block; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.btw_links
+    ADD CONSTRAINT fk_btw_links_parent_block FOREIGN KEY (user_id, parent_page_id, parent_block_id) REFERENCES public.blocks(user_id, page_id, id) ON DELETE SET NULL (parent_block_id);
+
+
+--
+-- Name: btw_links fk_btw_links_parent_page; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.btw_links
+    ADD CONSTRAINT fk_btw_links_parent_page FOREIGN KEY (user_id, parent_page_id) REFERENCES public.pages(user_id, id) ON DELETE CASCADE;
 
 
 --

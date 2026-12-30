@@ -20,6 +20,16 @@ type Block struct {
 	UpdatedAt time.Time
 }
 
+type BtwLink struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ParentPageID  uuid.UUID
+	ParentBlockID *uuid.UUID
+	ChildPageID   uuid.UUID
+	AnchorQuote   string
+	CreatedAt     time.Time
+}
+
 type Page struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID

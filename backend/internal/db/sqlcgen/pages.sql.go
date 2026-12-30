@@ -36,6 +36,24 @@ func (q *Queries) CreatePage(ctx context.Context, arg CreatePageParams) (Page, e
 	return i, err
 }
 
+const deletePage = `-- name: DeletePage :execrows
+DELETE FROM pages
+WHERE user_id = $1 AND id = $2
+`
+
+type DeletePageParams struct {
+	UserID uuid.UUID
+	ID     uuid.UUID
+}
+
+func (q *Queries) DeletePage(ctx context.Context, arg DeletePageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePage, arg.UserID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getPage = `-- name: GetPage :one
 SELECT id, user_id, pinned, created_at, updated_at
 FROM pages
@@ -77,6 +95,12 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) first_block ON TRUE
 WHERE p.user_id = $1
+  AND NOT EXISTS (
+      SELECT 1
+      FROM btw_links bl
+      WHERE bl.user_id = p.user_id
+        AND bl.child_page_id = p.id
+  )
 ORDER BY p.pinned DESC, p.updated_at DESC, p.id DESC
 `
 
@@ -114,6 +138,31 @@ func (q *Queries) ListPages(ctx context.Context, userID uuid.UUID) ([]ListPagesR
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockPageForDelete = `-- name: LockPageForDelete :one
+SELECT id, user_id, pinned, created_at, updated_at
+FROM pages
+WHERE user_id = $1 AND id = $2
+FOR UPDATE
+`
+
+type LockPageForDeleteParams struct {
+	UserID uuid.UUID
+	ID     uuid.UUID
+}
+
+func (q *Queries) LockPageForDelete(ctx context.Context, arg LockPageForDeleteParams) (Page, error) {
+	row := q.db.QueryRow(ctx, lockPageForDelete, arg.UserID, arg.ID)
+	var i Page
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Pinned,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const touchPageForWrite = `-- name: TouchPageForWrite :one
