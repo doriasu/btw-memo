@@ -9,7 +9,7 @@ ifdef PORT
 export PORT
 endif
 
-.PHONY: db-up db-down db-reset db-psql db-migrate db-migrate-status sqlc backend-dev frontend-dev dev test-db check
+.PHONY: db-up db-down db-reset db-psql db-migrate db-migrate-status sqlc gen-api backend-dev frontend-dev dev test-db check
 
 db-up:
 	docker compose up -d --wait
@@ -43,6 +43,11 @@ db-migrate-status: db-up
 
 sqlc:
 	cd backend && sqlc generate
+
+gen-api:
+	mkdir -p backend/internal/handler/apigen frontend/src/lib/api
+	cd backend && oapi-codegen -config oapi-codegen.yaml ../api/openapi.yaml
+	pnpm --dir frontend gen:api
 
 backend-dev: db-up
 	DATABASE_URL="$(DATABASE_URL)" $(MAKE) -C backend dev

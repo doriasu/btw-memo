@@ -184,13 +184,16 @@ PC（`lg` 以上）での 2 ペイン・スライド体験を主軸としつつ�
 
 ```text
 btw-memo/
-├── Makefile            # make dev 一発で Postgres + Go + TanStack Start を起動
+├── Makefile            # make dev / make gen-api / make sqlc 等の共通タスク
 ├── compose.yaml        # ローカル開発用 PostgreSQL
+├── api/
+│   └── openapi.yaml    # OpenAPI 3.0 スキーマ（Go / TS 型自動生成の正）
 ├── infra/              # Terraform（Cloudflare / GCP Cloud Run / Secret Manager / Neon）
 │   └── environments/
 │       └── prod/
 ├── backend/            # Go API サーバ（net/http or chi + pgx/v5 + goose + sqlc）
 │   ├── sqlc.yaml       # sqlc 設定（UUIDv7 / time.Time マッピング）
+│   ├── oapi-codegen.yaml # OpenAPI → Go DTO 型生成設定
 │   ├── cmd/
 │   │   ├── server/
 │   │   └── migrate/    # goose マイグレーション実行 CLI
@@ -202,13 +205,13 @@ btw-memo/
 │   │   ├── auth/       # ダミーミドルウェア → Phase 7 で Clerk JWT 検証に差し替え
 │   │   ├── db/         # Postgres 接続・goose 実行・sqlcgen（自動生成）
 │   │   ├── repo/       # userId 束縛リポジトリ層（sqlcgen を薄くラップ）
-│   │   └── handler/    # HTTP ハンドラ
+│   │   └── handler/    # HTTP ハンドラ（apigen/ 配下に OpenAPI 生成型）
 │   └── Dockerfile
 └── frontend/           # TanStack Start (React + TypeScript)
     └── src/
         ├── routes/
         ├── components/
-        └── lib/        # API クライアント・タグ抽出など
+        └── lib/        # API クライアント（api/schema.gen.ts + openapi-fetch）・タグ抽出など
 ```
 
 > **PostgreSQL の利点**: ローカルは `compose.yaml` の Postgres、本番は Neon に接続先 URL（`DATABASE_URL`）を切り替えるだけで同一 SQL・標準 `BeginTx`・RLS がそのまま動く（将来 VM や Cloud SQL へ移すのも接続文字列の変更のみ）。
