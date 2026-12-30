@@ -161,6 +161,7 @@ PC（`lg` 以上）での 2 ペイン・スライド体験を主軸としつつ�
 | :--- | :--- | :--- |
 | **フロントエンド** | TanStack Start（React / TypeScript / Tailwind CSS v4） | 本番は Cloudflare（Pages / Workers）配信 |
 | **バックエンド API** | Go（`net/http` or `chi` ＋ `pgx/v5` ＋ `goose` ＋ `sqlc`） | 本番は GCP Cloud Run（最小インスタンス 0）。マイグレーションは `goose`、型安全クエリ生成は `sqlc` |
+| **API 契約・型同期** | OpenAPI 3.0（`api/openapi.yaml`）＋ `oapi-codegen` ＋ `openapi-typescript` / `openapi-fetch` | スキーマ駆動開発（`api/openapi.yaml` を正として `make gen-api` で Go / TS 型を一括生成） |
 | **データベース** | PostgreSQL 17 | ローカルは Docker（`compose.yaml`）、本番は **Neon**（無料枠・Scale-to-Zero・RLS 利用可） |
 | **認証** | Clerk | Passkey ＋ Google OAuth / メールリンク併用（設定はダッシュボード管理、キーは Secret Manager） |
 | **インフラ管理** | Terraform（`infra/`） | Cloudflare / GCP Cloud Run / Secret Manager / Neon をコード管理 |
@@ -176,6 +177,7 @@ PC（`lg` 以上）での 2 ペイン・スライド体験を主軸としつつ�
 | **アプリデータ永続化** | **PostgreSQL（Neon / Docker）** | 自前 `users` / `auth_identities`（紐づけのみ）と、`pages` / `blocks` / `btw_links` / `page_tags`、複合外部キー制約、RLS |
 
 #### 設計上の重要ルール
+- **スキーマ駆動開発を徹底する**: HTTP API は `api/openapi.yaml` を唯一の正として `make gen-api` で Go / TS 型を生成し、DB は `backend/db/migrations/` ＋ `backend/db/queries/` を起点に `make db-migrate` / `make sqlc` で同期する。実装より先にスキーマを更新し、手書き DTO の二重管理を作らない。
 - **自前 DB に認証の機密情報を持たない**: パスワードハッシュ、`sessions` テーブル、`passkeys` テーブルは一切作らない。メールアドレスや表示名・アイコンも基本的に Clerk 側（フロントの Clerk SDK / JWT）を正とし、自前 DB には持たない（二重管理・同期ズレを防ぐ）。
 - **自前の `users.id`（UUIDv7）を 1 枚挟む**: `pages.user_id` や `blocks.user_id` に Clerk の ID（`user_2xxx...`）を直接書かない。将来 Clerk から別認証（Auth0 / Firebase / Better Auth 等）へ移行したくなっても、メモデータ側の `user_id` を一切書き換えずに済む。
 - **Passkey 単体にしない**: Passkey はベンダー間エクスポート不可＋端末紛失時の詰みリスクがあるため、Clerk 側で **Passkey ＋ Google OAuth（またはメールリンク）** を併用する。

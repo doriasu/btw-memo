@@ -37,6 +37,7 @@
 
 - **フロントエンド**: TanStack Start（React / TypeScript / Tailwind CSS v4）→ 本番: Cloudflare（Pages / Workers）
 - **バックエンド API**: Go（`net/http` or `chi` + `pgx/v5` + `goose` + `sqlc`）→ 本番: GCP Cloud Run（最小インスタンス 0）
+- **API 契約・型同期**: OpenAPI 3.0（`api/openapi.yaml`）＋ `oapi-codegen`（Go DTO 型）＋ `openapi-typescript` / `openapi-fetch`（TS 型・クライアント）
 - **データベース**: PostgreSQL 17 → ローカル: Docker（`compose.yaml`）、本番: Neon（Scale-to-Zero・RLS 利用可）
 - **認証**: Clerk（Passkey + Google OAuth / メールリンク併用）
 - **インフラ**: Terraform（`infra/`）で Cloudflare / GCP Cloud Run / Secret Manager / Neon を管理
@@ -45,6 +46,9 @@
 
 ## 4. アーキテクチャ・セキュリティの不変ルール
 
+- **スキーマ駆動開発（Schema-First / SSoT 厳守）**:
+  - **HTTP API（OpenAPI）**: `api/openapi.yaml` を API 契約の唯一の正とする。エンドポイントやリクエスト／レスポンス型を追加・変更するときは、**必ず先に `api/openapi.yaml` を更新し、`make gen-api` で Go（`backend/internal/handler/apigen/types.gen.go`）と TypeScript（`frontend/src/lib/api/schema.gen.ts`）を生成してから**ハンドラ・フロントエンドを実装する。生成ファイルの手編集や、OpenAPI を経由しない独自 DTO の二重定義は禁止する。
+  - **DB（`goose` ＋ `sqlc`）**: テーブル変更は必ず `backend/db/migrations/` のマイグレーション追加（`make db-migrate` で `backend/db/schema.sql` を同期）を起点とし、クエリ変更は `backend/db/queries/` 更新後に `make sqlc` で生成コードを更新する。
 - **認証の完全委託**: 自前 DB にパスワードハッシュ、`sessions`、`passkeys`、メールや表示名等のプロフィールを持たない。
 - **自前 `users.id` を 1 枚挟む**: アプリテーブル（`pages` / `blocks` / `btw_links` / `page_tags`）には推測不能な自前 **`UUID`（UUIDv7）** を使い、Clerk ID は `auth_identities` のみに置く。
 - **クライアントから `user_id` を受け取らない**: すべての業務 API は認証ミドルウェアで検証済みの `ctx.UserID`（`uuid.UUID`）のみを使用する。
