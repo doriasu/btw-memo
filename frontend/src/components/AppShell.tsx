@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useCreateAndOpenPage } from '#/hooks/useCreateAndOpenPage';
 import { usePagesQuery } from '#/lib/query/pages';
 import { EditorHeaderProvider, useEditorHeader } from './EditorHeaderContext';
@@ -15,19 +15,16 @@ function AppShellInner({ children }: { children: ReactNode }) {
 	const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
 	const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-	const handleSelectPage = useCallback(
-		(pageId: string) => {
-			void navigate({
-				to: '/pages/$pageId',
-				params: { pageId },
-			});
-		},
-		[navigate],
-	);
+	const handleSelectPage = (pageId: string) => {
+		void navigate({
+			to: '/pages/$pageId',
+			params: { pageId },
+		});
+	};
 
-	const handleCloseMobile = useCallback(() => {
+	const handleCloseMobile = () => {
 		setMobileDrawerOpen(false);
-	}, []);
+	};
 
 	return (
 		<div className="flex h-dvh w-full flex-col overflow-hidden bg-white text-neutral-900">

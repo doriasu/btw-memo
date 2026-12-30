@@ -1,12 +1,11 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useCallback } from 'react';
 import { useCreatePageMutation } from '#/lib/query/pages';
 
 export function useCreateAndOpenPage() {
 	const navigate = useNavigate();
 	const mutation = useCreatePageMutation();
 
-	const createAndOpen = useCallback(() => {
+	const createAndOpen = () => {
 		if (mutation.isPending) {
 			return;
 		}
@@ -18,7 +17,7 @@ export function useCreateAndOpenPage() {
 				});
 			},
 		});
-	}, [mutation, navigate]);
+	};
 
 	return {
 		createAndOpen,

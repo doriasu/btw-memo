@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PageDetail } from '#/lib/api/client';
 import { syncPageBlocks } from '#/lib/api/pages';
 import {
@@ -97,26 +97,26 @@ export function useAutoSaveBlocks(page: PageDetail): UseAutoSaveBlocksResult {
 		return () => window.removeEventListener('beforeunload', handleBeforeUnload);
 	}, []);
 
-	const handleChange = useCallback((nextText: string) => {
+	const handleChange = (nextText: string) => {
 		draftTextRef.current = nextText;
 		setText(nextText);
 		saverRef.current?.updateText(nextText);
-	}, []);
+	};
 
-	const handleCompositionStart = useCallback(() => {
+	const handleCompositionStart = () => {
 		saverRef.current?.setComposing(true);
-	}, []);
+	};
 
-	const handleCompositionEnd = useCallback((currentText: string) => {
+	const handleCompositionEnd = (currentText: string) => {
 		draftTextRef.current = currentText;
 		setText(currentText);
 		saverRef.current?.updateText(currentText);
 		saverRef.current?.setComposing(false);
-	}, []);
+	};
 
-	const retry = useCallback(() => {
+	const retry = () => {
 		void saverRef.current?.retry();
-	}, []);
+	};
 
 	return {
 		text,

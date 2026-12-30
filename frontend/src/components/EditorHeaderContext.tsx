@@ -1,11 +1,4 @@
-import {
-	createContext,
-	type ReactNode,
-	useCallback,
-	useContext,
-	useMemo,
-	useState,
-} from 'react';
+import { createContext, type ReactNode, useContext, useState } from 'react';
 import type { SaveStatus } from '#/lib/autosave';
 
 export interface EditorHeaderState {
@@ -38,18 +31,15 @@ export function EditorHeaderProvider({ children }: { children: ReactNode }) {
 	const [header, setHeaderState] =
 		useState<EditorHeaderState>(DEFAULT_HEADER_STATE);
 
-	const setHeader = useCallback((next: EditorHeaderState) => {
+	const setHeader = (next: EditorHeaderState) => {
 		setHeaderState(next);
-	}, []);
+	};
 
-	const resetHeader = useCallback(() => {
+	const resetHeader = () => {
 		setHeaderState(DEFAULT_HEADER_STATE);
-	}, []);
+	};
 
-	const value = useMemo(
-		() => ({ header, setHeader, resetHeader }),
-		[header, setHeader, resetHeader],
-	);
+	const value = { header, setHeader, resetHeader };
 
 	return (
 		<EditorHeaderContext.Provider value={value}>
