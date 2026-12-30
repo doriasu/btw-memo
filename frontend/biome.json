@@ -11,6 +11,7 @@
 			"**/src/**/*",
 			"**/e2e/**/*",
 			"**/vite.config.ts",
+			"**/vitest.config.ts",
 			"**/playwright.config.ts",
 			"!**/src/routeTree.gen.ts",
 			"!**/src/lib/api/schema.gen.ts",
