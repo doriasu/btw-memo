@@ -89,3 +89,4 @@ check:
 	$(MAKE) -C backend check
 	pnpm --dir frontend check
 	pnpm --dir frontend typecheck
+	pnpm --dir frontend test:unit
